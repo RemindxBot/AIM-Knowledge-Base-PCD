@@ -26,8 +26,10 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 
 function sectionLabel(
   pathname: string,
-  labels: { search: string; answer: string; knowledge: string; settings: string; productName: string },
+  labels: { search: string; answer: string; knowledge: string; settings: string; productName: string; generate: string; inspection: string },
 ): string {
+  if (pathname === "/generate") return labels.generate;
+  if (pathname === "/inspection") return labels.inspection;
   const workspaceSection = workspaceSectionFromPathname(pathname);
   if (workspaceSection) return labels[workspaceSection];
   if (pathname === "/settings" || pathname.startsWith("/settings/")) return labels.settings;
@@ -37,6 +39,7 @@ function sectionLabel(
 export function SiteHeader() {
   const t = useTranslations("SiteHeader");
   const nav = useTranslations("Navigation");
+  const pcd = useTranslations("PcdDemo");
   const productName = useTranslations("Metadata")("productName");
   const pathname = usePathname();
   const {
@@ -51,6 +54,8 @@ export function SiteHeader() {
     answer: nav("answer"),
     knowledge: nav("knowledge"),
     settings: nav("settings"),
+    generate: pcd("generate"),
+    inspection: pcd("inspection"),
     productName,
   });
   return (

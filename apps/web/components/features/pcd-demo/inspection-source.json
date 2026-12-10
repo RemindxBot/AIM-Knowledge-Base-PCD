@@ -1,0 +1,62 @@
+{
+  "originalFileName": "PCD-SIM-A01-RV-001-A.pdf",
+  "baseline": "PCD-SIM-A01-RV-001-A · SIM-RULE 模拟校核规则",
+  "findings": [
+    {
+      "id": "COND-01",
+      "level": "issue",
+      "location": "厚度范围 · 理论范围与标准试件",
+      "original": "理论夹层 2.50–3.80 mm；试件 1.80 + 1.40 = 3.20 mm；可代表范围 ±0.60 mm",
+      "title": "试件范围未覆盖理论下限",
+      "detail": "试件代表范围为 2.60–3.80 mm，比理论下限 2.50 mm 高 0.10 mm。七组实际工况为 2.60–3.60 mm，均落在试件范围内。",
+      "suggestion": "按模拟覆盖规则补充低厚度试件，或确认是否将理论下限调整为 2.60 mm；保留原七组工况对应关系。",
+      "sourceTitle": "SIM-RULE-COND-01 · 模拟覆盖规则",
+      "sourceLocation": "虚拟 PCD 第 1 页 · 夹层厚度与标准试件",
+      "sourceType": "模拟规则 / 数值计算",
+      "sourceExcerpt": "本模拟规则要求试件范围覆盖申报的理论范围。3.20−0.60=2.60，3.20+0.60=3.80；2.60−2.50=0.10 mm。",
+      "sourceNote": "此覆盖规则为演示自行设定，不是国标条款；正式使用需确认试件代表性要求。"
+    },
+    {
+      "id": "GEO-02",
+      "level": "issue",
+      "location": "质量要求 · 垂直度",
+      "original": "90°±0.4°；技术要求（演示设定）",
+      "title": "垂直度偏差超出模拟规则",
+      "detail": "虚拟 PCD 的 ±0.4° 比所选模拟规则 ±0.3° 多 0.1°。",
+      "suggestion": "核对适用条件；若采用本模拟规则，将垂直度要求调整为 90°±0.3°。",
+      "sourceTitle": "SIM-RULE-GEO-01 · 模拟垂直度规则",
+      "sourceLocation": "虚拟 PCD 第 1 页 · 垂直度",
+      "sourceType": "模拟校核规则",
+      "sourceExcerpt": "为展示校核差异，本规则人为设定垂直度允许偏差为 ±0.3°。",
+      "sourceNote": "并非 GB/T 4458.4-2003 或其他国标的限值；真实工程要求尚待核验。"
+    },
+    {
+      "id": "INT-03",
+      "level": "issue",
+      "location": "质量要求 · SIM-MA 层干涉量",
+      "original": "SIM-MA 层钉头端、墩头端：≥0.04 mm",
+      "title": "干涉量低于模拟规则下限",
+      "detail": "虚拟 PCD 的 0.04 mm 比模拟规则下限 0.05 mm 低 0.01 mm。",
+      "suggestion": "若本模拟规则适用，将 SIM-MA 层两端要求调整为 ≥0.05 mm；SIM-MB 层仍按原记录单独检查。",
+      "sourceTitle": "SIM-RULE-INT-01 · 模拟干涉量规则",
+      "sourceLocation": "虚拟 PCD 第 1 页 · 铆接后干涉量",
+      "sourceType": "模拟校核规则",
+      "sourceExcerpt": "本模拟规则设定 SIM-MA 层两端 ≥0.05 mm；原虚拟 PCD 为 ≥0.04 mm。SIM-MB 层原记录为 ≥0.02 mm。",
+      "sourceNote": "材料与限值均为虚构示例，不作为真实材料或紧固件的工艺依据。"
+    },
+    {
+      "id": "REF-04",
+      "level": "review",
+      "location": "质量要求 · 毛刺高度",
+      "original": "毛刺高度：≤0.08 mm；技术要求（演示设定）",
+      "title": "数值验收依据待核验",
+      "detail": "该值来自虚拟技术要求，尚未关联已核验的工程文件或验收条款。",
+      "suggestion": "保留待确认状态，补充实际适用的标准版本、工程文件及条款后再给出判定。",
+      "sourceTitle": "SIM-RULE-REF-01 · 模拟依据完整性检查",
+      "sourceLocation": "虚拟 PCD 第 1 页质量要求 / 第 2 页国标说明",
+      "sourceType": "模拟检查 / 依据待核验",
+      "sourceExcerpt": "虚拟 PCD 明确：国标用于尺寸、公差术语和表面结构表示的通用参考，工艺数值并非国标条款摘录。",
+      "sourceNote": "GB/T 4458.4-2003、GB/T 1800.1-2020、GB/T 131-2006 不被当作本示例毛刺限值的证明。"
+    }
+  ]
+}

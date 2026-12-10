@@ -1,0 +1,241 @@
+{
+  "reference": "PCD-SIM-A01-RV-001-A",
+  "model": "SIM-A01",
+  "part": "虚拟壁板组件",
+  "drawings": "SIM-ASM-101, SIM-ASM-102, SIM-ASM-103, SIM-ASM-104, SIM-ASM-105, SIM-ASM-106, SIM-ASM-107, SIM-ASM-108",
+  "fastener": "SIM-FST-04",
+  "entryMaterial": "SIM-MA",
+  "exitMaterial": "SIM-MB",
+  "thicknesses": [
+    [
+      1.4,
+      1.2
+    ],
+    [
+      1.6,
+      1.2
+    ],
+    [
+      1.8,
+      1.2
+    ],
+    [
+      1.6,
+      1.4
+    ],
+    [
+      1.8,
+      1.4
+    ],
+    [
+      2.0,
+      1.4
+    ],
+    [
+      2.0,
+      1.6
+    ]
+  ],
+  "couponAllowance": 0.6,
+  "equipmentLocation": "SIM-ORG-01 / SIM-AREA-01",
+  "equipmentId": "SIM-EQ-01",
+  "tool": "SIM-TL-041 / D4.12×30 / D8×100° / L75",
+  "toolLife": "1200",
+  "gun": "SIM-RV-01",
+  "hammerDie": "SIM-DIE-H01",
+  "supportDie": "SIM-DIE-B01",
+  "quality": [
+    {
+      "label": "孔径",
+      "value": "4.10–4.16 mm",
+      "standard": "虚拟 PCD 设定；GB/T 1800.1-2020 仅作公差概念参考",
+      "evidence": "pcd"
+    },
+    {
+      "label": "窝径",
+      "value": "6.00–6.20 mm（参考尺寸）",
+      "standard": "虚拟 PCD 设定；GB/T 4458.4-2003 仅作尺寸注法参考",
+      "evidence": "pcd"
+    },
+    {
+      "label": "锪窝角度",
+      "value": "100°±0.5°",
+      "standard": "虚拟 PCD 设定；GB/T 4458.4-2003 仅作标注参考",
+      "evidence": "pcd"
+    },
+    {
+      "label": "同轴度",
+      "value": "≤0.03 mm",
+      "standard": "虚拟技术要求",
+      "evidence": "pcd"
+    },
+    {
+      "label": "轴线夹角",
+      "value": "<0.8°",
+      "standard": "虚拟技术要求",
+      "evidence": "pcd"
+    },
+    {
+      "label": "垂直度",
+      "value": "90°±0.4°",
+      "standard": "虚拟 PCD 技术要求；非国标限值",
+      "evidence": "perpendicular"
+    },
+    {
+      "label": "毛刺高度",
+      "value": "≤0.08 mm · 依据待核验",
+      "standard": "虚拟 PCD 设定；验收依据待补充",
+      "evidence": "burr"
+    },
+    {
+      "label": "粗糙度",
+      "value": "≤Ra3.2 μm",
+      "standard": "虚拟 PCD 设定；GB/T 131-2006 仅作表面结构表示参考",
+      "evidence": "pcd"
+    },
+    {
+      "label": "钉头下间隙",
+      "value": "无",
+      "standard": "虚拟技术要求",
+      "evidence": "pcd"
+    },
+    {
+      "label": "钉头齐平度",
+      "value": "0～+0.06 mm",
+      "standard": "虚拟技术要求；正值表示凸出入刀侧表面",
+      "evidence": "pcd"
+    },
+    {
+      "label": "墩头直径",
+      "value": "5.80–6.20 mm",
+      "standard": "虚拟技术要求",
+      "evidence": "pcd"
+    },
+    {
+      "label": "墩头高度",
+      "value": "1.60–1.90 mm",
+      "standard": "虚拟技术要求",
+      "evidence": "pcd"
+    },
+    {
+      "label": "铆接后干涉量",
+      "value": "SIM-MA 层两端 ≥0.04 mm；SIM-MB 层两端 ≥0.02 mm",
+      "standard": "虚拟 PCD 技术要求；非国标限值",
+      "evidence": "interference"
+    }
+  ],
+  "notes": [
+    "适用对象为 SIM-A01 虚拟壁板组件，所有企业、型号、材料代号及工艺数值均为虚构。",
+    "SIM-MA 与 SIM-MB 按每组厚度一一对应；试件总厚度 3.20 mm、可代表范围 ±0.60 mm 为本案例设定。",
+    "涂层、润滑剂和密封材料代号分别为 SIM-COAT-01、SIM-LUB-01、SIM-SEA-01，不对应真实产品。",
+    "窝径为参考尺寸，钉头齐平度按本虚拟文件设定记录。",
+    "GB/T 4458.4-2003、GB/T 1800.1-2020、GB/T 131-2006 仅作标注与术语通用参考；数值不是引用这些标准的具体条款。",
+    "试件覆盖范围和质量要求需按适用条件复核；校核页的 SIM-RULE 为模拟规则，不作为生产验收依据。"
+  ],
+  "toolFeatures": [
+    [
+      "制孔方式",
+      "自动制孔",
+      "叠层形式",
+      "虚拟合金叠层"
+    ],
+    [
+      "刃径规格",
+      "4.12 mm（名义）",
+      "圆角/倒角要求",
+      "无圆角"
+    ],
+    [
+      "刀具材质",
+      "SIM-TM-01",
+      "涂层信息",
+      "无涂层"
+    ],
+    [
+      "刀具形式",
+      "钻锪一体刀",
+      "锪窝角度",
+      "100°"
+    ],
+    [
+      "是否内冷",
+      "无内冷",
+      "刀具品牌",
+      "SIM-BRAND-01"
+    ]
+  ],
+  "evidence": [
+    {
+      "id": "input",
+      "number": "01",
+      "title": "本次编制输入",
+      "kind": "用户输入",
+      "location": "基础信息 / 成组工况 / 设备与参数",
+      "quote": "机型、图号、设备与工况来自本次确认的编制参数。",
+      "scope": "输入变更后需重新编制；内置参数全部使用 SIM 虚拟编号。"
+    },
+    {
+      "id": "calculation",
+      "number": "02",
+      "title": "成组工况厚度计算",
+      "kind": "数值计算",
+      "location": "各工况入刀侧厚度 + 出刀侧厚度",
+      "quote": "每组独立计算总厚度，再汇总最小值与最大值；相同总厚度的不同组合仍分别保留。",
+      "scope": "只校验数值对应关系，不推断真实材料组合的工艺适用性。"
+    },
+    {
+      "id": "pcd",
+      "number": "03",
+      "title": "PCD-SIM-A01-RV-001-A",
+      "kind": "虚拟 PCD 参数",
+      "location": "第 1 页 · 工况、设备与质量要求",
+      "quote": "孔径 4.10–4.16 mm、窝径 6.00–6.20 mm、锪窝角度 100°±0.5°、粗糙度 ≤Ra3.2 μm，均为虚构设定。",
+      "scope": "国标编号仅用于通用标注参考；没有声称这些限值来自国标条款。"
+    },
+    {
+      "id": "perpendicular",
+      "number": "04",
+      "title": "虚拟 PCD · 垂直度设定",
+      "kind": "模拟技术要求",
+      "location": "第 1 页 · 垂直度",
+      "quote": "本虚拟 PCD 设定为 90°±0.4°。校核页使用另一条模拟规则 SIM-RULE-GEO-01（±0.3°）展示要求差异。",
+      "scope": "两项数值均为人工设定，不引用真实国标具体条款；正式使用前须核验工程要求。"
+    },
+    {
+      "id": "burr",
+      "number": "05",
+      "title": "虚拟 PCD · 毛刺要求",
+      "kind": "依据待核验",
+      "location": "第 1 页 · 毛刺高度",
+      "quote": "虚拟文件记录 ≤0.08 mm，来源为演示技术要求；未提供已核验的验收条款。",
+      "scope": "保留待确认状态，不能根据通用标注标准直接判定毛刺验收限值。"
+    },
+    {
+      "id": "interference",
+      "number": "06",
+      "title": "虚拟 PCD · 干涉量设定",
+      "kind": "模拟技术要求",
+      "location": "第 1 页 · 铆接后干涉量",
+      "quote": "SIM-MA 材料层两端 ≥0.04 mm；SIM-MB 材料层两端 ≥0.02 mm。",
+      "scope": "本案例人为设定；校核页 SIM-RULE-INT-01 的 ≥0.05 mm 仅用于展示模拟规则差异。"
+    },
+    {
+      "id": "tool",
+      "number": "07",
+      "title": "SIM-TL-041 虚拟刀具",
+      "kind": "虚拟 PCD 参数",
+      "location": "第 1、3 页 · 刀具与关键特征",
+      "quote": "钻锪一体刀，名义刃径 4.12 mm，材料 SIM-TM-01、无涂层；寿命 1200 孔。",
+      "scope": "仅适用于此虚拟参数集，改变刀具后相关特征需重新确认。"
+    },
+    {
+      "id": "process",
+      "number": "08",
+      "title": "过程参数输入 / 虚拟参数集",
+      "kind": "输入与模拟设定",
+      "location": "第 2 页 · 转速、进给、力与气压",
+      "quote": "主轴转速 4200 r/min、进给 210 mm/min、压紧力 260 N、锤铆时间 0.48 s。",
+      "scope": "可编辑字段取本次输入，不提供真实生产工艺推荐。"
+    }
+  ]
+}
