@@ -49,7 +49,7 @@ Edit `apps/api/.env` locally for model and storage settings, and never commit it
 
 ### Self-hosted MinerU
 
-MinerU 4.2.3 runs as a separate V1 Tasks API service. Use the [MinerU setup guide](docs/mineru-setup.md) as the canonical reference for installation, model preparation, service startup, host and Docker configuration, proxy settings, verification, and troubleshooting. Keep these instructions in the guide rather than duplicating them in README files or this file.
+MinerU 4.4.6 runs as a separate V1 Tasks API service. Use the [MinerU setup guide](docs/mineru-setup.md) as the canonical reference for installation, model preparation, service startup, host and Docker configuration, proxy settings, verification, and troubleshooting. Keep these instructions in the guide rather than duplicating them in README files or this file.
 
 ## Frontend Development
 
