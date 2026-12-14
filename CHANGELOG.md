@@ -4,9 +4,13 @@
 >
 > This file tracks changes in AIM Knowledge Base only and does not include SAG historical changelogs.
 
-This project follows Semantic Versioning. Subsequent releases and installation packages for AIM Knowledge Base will be published on [Releases](https://github.com/boyanilu/AIM-Knowledge-Base/releases).
+AIM Knowledge Base follows Semantic Versioning independently of SAG. Each [release](https://github.com/boyanilu/AIM-Knowledge-Base/releases) uses a `vX.Y.Z` tag. The API, Web app and desktop client share that version.
 
 ## [Unreleased]
+
+### Fixed
+
+- Aligned release checks, README badges and desktop updates with AIM Knowledge Base versions and the project’s own GitHub repository.
 
 ## [0.0.3] - 2026-12-10
 
