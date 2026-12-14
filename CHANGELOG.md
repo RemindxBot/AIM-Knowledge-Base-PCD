@@ -8,8 +8,23 @@ AIM Knowledge Base follows Semantic Versioning independently of SAG. Each [relea
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-14
+
+### Upgrade notes
+
+- Docker Compose now defaults to `qwen3-vl-embedding` with 2560 dimensions. For existing indexes, keep the previous embedding model, endpoint and dimensions until you rebuild the vectors (#32).
+- Embeddings can reuse the LLM key only for compatible providers on the same origin. Set `SAG_EMBEDDING_API_KEY` if the embedding endpoint uses a different origin (#32).
+
+### Added
+
+- Track document processing and deletion by stage, including extraction progress for individual chunks (#25, #29, #31).
+- Hide sources from default search, chat and MCP queries while keeping them available for explicit selection (#27).
+- Added an optional DSH preset that disables the built-in `web_search` and `web_fetch` tools (#33).
+
 ### Fixed
 
+- OCTX exports skip events without entities. Imports can reuse compatible vectors when model names differ only by case or provider prefix (#28, #30).
+- Deleting documents and sources now cleans up associated files and image vectors more reliably (#31).
 - Aligned release checks, README badges and desktop updates with AIM Knowledge Base versions and the project’s own GitHub repository.
 
 ## [0.0.3] - 2026-12-10
