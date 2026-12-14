@@ -4,9 +4,36 @@
 >
 > This file tracks changes in AIM Knowledge Base only and does not include SAG historical changelogs.
 
-This project follows Semantic Versioning. Subsequent releases and installation packages for AIM Knowledge Base will be published on [Releases](https://github.com/boyanilu/AIM-Knowledge-Base/releases).
+AIM Knowledge Base follows Semantic Versioning independently of SAG. Each [release](https://github.com/boyanilu/AIM-Knowledge-Base/releases) uses a `vX.Y.Z` tag. The API, Web app and desktop client share that version.
 
 ## [Unreleased]
+
+## [0.0.4] - 2026-12-14
+
+### Upgrade notes
+
+- Docker Compose now defaults to DashScope’s `qwen3-vl-embedding` with 2560 dimensions. Keep your existing model, endpoint, API key and dimensions until you rebuild the index. If you relied on the old defaults, set `SAG_EMBEDDING_MODEL=Qwen/Qwen3-Embedding-4B`, `SAG_EMBEDDING_BASE_URL=https://api.302ai.cn/v1` and `SAG_EMBEDDING_DIMENSIONS=1024` in the root `.env` before upgrading (#32).
+- Embeddings can reuse an OpenAI-compatible LLM key only when both endpoints share the same scheme, host and effective port. Otherwise, set `SAG_EMBEDDING_API_KEY` or save a separate key in Settings (#32).
+- Docker Compose now allows two hours for MinerU polling by default. API proxy forwarding is opt-in through `SAG_HTTP_PROXY` and `SAG_HTTPS_PROXY` (#32).
+
+### Added
+
+- Track document processing by stage, see how many chunks have been extracted and follow deletion through five stages (#25, #29, #31).
+- Hide sources from default search, chat, agent and MCP queries while keeping them available for explicit selection (#27).
+- Configure public URLs, upload limits, job concurrency, search settings and knowledge bundle limits through Docker Compose (#32).
+- Disable the built-in `web_search` and `web_fetch` tools with an optional DSH preset (#33).
+
+### Fixed
+
+- OCTX exports skip events without entities (#28). Imports can reuse vectors across endpoints when normalized model names, dimensions and other compatibility settings match. Model name comparisons ignore case and provider prefixes (#30).
+- Deleting documents and sources now cleans up associated files and image vectors more reliably (#31).
+- The Web and desktop sidebars now show the version from the Web package. Release checks, README badges and desktop updates use AIM Knowledge Base versions and the project's own GitHub repository (#35).
+
+### Maintenance
+
+- Updated all stages of the Web Docker image to Node.js 24 (#32).
+- Stabilized API tests for job queues, streaming and teardown (#33).
+- Updated the agent guide for DSH packaging, presets and skills (#34).
 
 ## [0.0.3] - 2026-12-10
 

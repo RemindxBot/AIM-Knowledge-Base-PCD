@@ -1,6 +1,11 @@
 # Changelog
 
-## KG 0.2.0
+## @aim-lab/dsh-kg 0.0.2
+
+- Renamed the package to `@aim-lab/dsh-kg` and adopted a version independent of AIM Knowledge Base.
+- Updated the local archive for DeepSeek Harness `0.2.2-rc.5`.
+
+## @zleap-ai/dsh-kg 0.2.0
 
 - Rename the bundle, CLI, tools, settings and embedded runtime to KG.
 - Keep the existing application protocol and external Python engine compatible.

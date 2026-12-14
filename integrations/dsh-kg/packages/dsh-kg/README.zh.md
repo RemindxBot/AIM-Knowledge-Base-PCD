@@ -67,7 +67,7 @@ dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.2.tgz
 
 ## 升级与恢复
 
-升级宿主后，显式安装匹配的新插件。之前精确固定为旧版本的安装可能不会被不带版本的 `update` 替换；安装 `0.2.0` 后重新执行 `setup` 和 `doctor`，连接凭据仍由 dsh Credentials 保存。
+升级宿主后，请安装与宿主版本匹配的本地插件压缩包。不带版本号的 `update` 可能会保留之前固定的旧版本。安装后重新执行 `setup` 和 `doctor`，连接凭据仍由 dsh Credentials 保存。
 
 若插件阻止 Web 启动，可以先运行：
 

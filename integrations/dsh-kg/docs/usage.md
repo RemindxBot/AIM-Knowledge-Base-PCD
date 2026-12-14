@@ -116,4 +116,4 @@ dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.2.tgz
 
 Then run `dsh plugin --profile web exec dsh-kg doctor` and start or restart that profile.
 
-See the [package user guide](../packages/dsh-kg/README.md) for upgrade and recovery, and the [independent release guide](releasing.md) for verification and npm publication.
+See the [package user guide](../packages/dsh-kg/README.md) for upgrade and recovery and the [build guide](releasing.md) for packaging and verifying the local archive.
