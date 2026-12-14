@@ -54,8 +54,8 @@ export type DocumentParser = "auto" | "markitdown" | "mineru" | "anydoc";
 export type EffectiveDocumentParser = Exclude<DocumentParser, "auto">;
 export type ParserProvider = "mineru" | "markitdown" | "anydoc" | "original";
 export type ParserFallbackSource = "mineru" | "anydoc";
-export type MineruProvider = "official" | "302";
-export type MineruModel = "vlm" | "pipeline" | "2.5";
+export type MineruProvider = MinerUProvider;
+export type MineruModel = "vlm" | "pipeline" | "2.5" | "default" | "flash" | "basic" | "standard" | "advanced";
 export type ParserStatus =
   | "uploading"
   | "queued"
@@ -224,7 +224,7 @@ export interface ModelProviderSpec {
   api_key_placeholder: string;
 }
 
-export type MinerUProvider = "302" | "official";
+export type MinerUProvider = "302" | "official" | "self_hosted";
 
 export interface ChatbotConnection {
   enabled: boolean;

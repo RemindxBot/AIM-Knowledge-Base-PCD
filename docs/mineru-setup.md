@@ -1,11 +1,11 @@
-# MinerU 4.2.3 部署与使用
+# MinerU 4.4.6 部署与使用
 
 ## 1. 安装与下载模型
 
 在独立的 MinerU 目录使用 `uv` 创建 Python 3.12 环境。
 ~~~powershell
 uv venv --python 3.12 .venv
-uv pip install --python .\.venv\Scripts\python.exe --torch-backend=auto "mineru[torch]==4.2.3"
+uv pip install --python .\.venv\Scripts\python.exe --torch-backend=auto "mineru[torch]==4.4.6"
 ~~~
 
 下载并校验 **Standard** 所需的两套权重。命令会一起准备 `MinerU-4_models_torch` 和 `MinerU2.5-Pro-2605-1.2B-GGUF`。
@@ -16,6 +16,14 @@ uv pip install --python .\.venv\Scripts\python.exe --torch-backend=auto "mineru[
 ~~~
 
 如果自动下载源访问失败，可将 `--source auto` 改为 `--source modelscope` 后重试。
+
+### 从 4.2.3 升级
+
+在原 MinerU 环境中重新执行安装和模型校验命令，再重启 MinerU 服务。地址、端口、密钥和档位保持不变时，SAG 的 `self_hosted` V1 Tasks API 配置无需调整。`SAG_MINERU_VERSION` 仅用于 302 服务。
+
+- 4.4 起默认对超长页面自适应分页。SAG 读取结果包中的 `pagination/plan.json`，将标题索引 `headings.json` 的页码映射回原 PDF。原始结构化数据和图片名沿用解析页码。附带的 `pagination/source.pdf` 会增加下载大小，SAG 不另存这份 PDF。
+- 升级服务不会自动刷新已缓存的解析结果。验证新版本时请用未解析过的 PDF。
+- 4.4.6 已移除 `MINERU_PDF_MAX_UPSCALE_DPI` 和 `DOCVORTEX_PDF_MAX_UPSCALE_DPI`。如曾在 MinerU 服务环境中设置，请删除这两个变量。详见 [MinerU 更新记录](https://opendatalab.github.io/MinerU/reference/changelog/)。
 
 ## 2. 选择解析档位
 
@@ -71,6 +79,8 @@ SAG_MINERU_ALLOW_PRIVATE_BASE_URL=true
 
 也可以保留 `SAG_DOCUMENT_PARSER=auto`，配置好 MinerU 后，PDF 会优先使用该服务。上面的启动命令允许匿名访问，`SAG_MINERU_API_KEY` 可留空。如果后端使用 HTTP 代理，将 `127.0.0.1` 和 `localhost` 加入后端进程的 `NO_PROXY` 环境变量。
 
+在 Web 设置页的文档解析配置中，也可以选择「自托管 MinerU」，填写服务地址并按需输入密钥。切换到或离开自托管服务，或更改自托管地址时，旧密钥不会带到新地址。私网访问权限和解析档位仍由后端环境变量控制。档位留空时，服务端依次从 `standard`、`basic`、`flash`、`advanced` 中选择首个可用档位。
+
 ### Docker Desktop 运行 SAG
 
 如果 SAG API 在容器内、MinerU 在宿主机上，参照仓库根目录的 `.env.example`，将上述 SAG 配置写入根目录 `.env`，并作以下调整：
@@ -93,7 +103,11 @@ SAG_MINERU_ALLOW_PRIVATE_BASE_URL=true
 curl.exe --noproxy "*" http://127.0.0.1:8001/v1/health
 ```
 
-响应应包含 `"status":"ok"`。
+响应应包含 `"status":"ok"`，并可通过 `version` 核对服务版本。若改用其他端口，验证命令也要使用该端口。
+
+### Windows 报 WinError 10013
+
+如果启动服务时出现“以一种访问权限不允许的方式做了一个访问套接字的尝试”，运行 `netsh interface ipv4 show excludedportrange protocol=tcp` 检查监听端口是否位于 Windows 的 TCP 排除范围内。若是，改用确认可绑定的空闲端口（例如 `18001`），同时修改启动命令的 `--port` 和 `SAG_MINERU_BASE_URL`；Docker Desktop 接入时使用 `http://host.docker.internal:<新端口>`。其他 SAG 配置无需调整。
 
 ### 验证 SAG 解析结果
 

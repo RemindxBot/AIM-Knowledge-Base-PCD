@@ -203,8 +203,8 @@ function BaseModelConfigForm() {
       document_parser: documentParser,
       mineru_provider: mineruProvider,
       mineru_base_url: mineruBaseUrl.trim() || null,
-      mineru_version: mineruVersion,
-      mineru_official_model: mineruOfficialModel,
+      ...(mineruProvider === "302" && { mineru_version: mineruVersion }),
+      ...(mineruProvider === "official" && { mineru_official_model: mineruOfficialModel }),
     };
     if (llmProvider === "responses") Object.assign(patch, {
       llm_responses_provider: responses.provider, llm_responses_endpoint: responses.endpoint.trim(),
@@ -228,9 +228,14 @@ function BaseModelConfigForm() {
       embedding_dimensions: cfg.embedding_dimensions ?? null,
       mineru_base_url: cfg.mineru_base_url ?? null,
     };
-    return Object.fromEntries(Object.entries(currentPatch()).filter(([key, value]) =>
-      belongsTo(target, key) && !cfg.locked_fields.includes(key) &&
-      !(key.startsWith("llm_") && generationLocked(cfg)) && value !== configured[key]));
+    const draft = currentPatch();
+    return Object.fromEntries(Object.entries(draft).filter(([key, value]) => {
+      if (!belongsTo(target, key) || cfg.locked_fields.includes(key)) return false;
+      if (key.startsWith("llm_") && generationLocked(cfg)) return false;
+      // A new key belongs to the destination shown here, even if another tab changed the service.
+      if (draft.mineru_api_key && (key === "mineru_provider" || key === "mineru_base_url")) return true;
+      return value !== configured[key];
+    }));
   }
 
   const applySaved = React.useCallback((config: ModelConfig, target: BaseTarget) => {
@@ -277,6 +282,9 @@ function BaseModelConfigForm() {
     if (target === "embedding" && !embModel.trim()) { field = "emb-model"; message = t("modelRequired"); }
     else if (target === "embedding" && !validEmbeddingDimensions(embDims)) {
       field = "emb-dims"; message = t("dimensionsInvalid");
+    }
+    if (target === "parser" && mineruProvider === "self_hosted" && !mineruBaseUrl.trim()) {
+      field = "mineru-url"; message = t("mineruSelfHostedUrlRequired");
     }
     if (field) document.getElementById(field)?.focus();
     return message;
@@ -398,6 +406,8 @@ function BaseModelConfigForm() {
   }
 
   function changeMineruProvider(value: ModelConfig["mineru_provider"]) {
+    if (value === mineruProvider) return;
+    setMineruKey("");
     setMineruBaseUrl(
       mineruProviderBaseUrl(mineruBaseUrl, mineruProvider, value),
     );
@@ -465,7 +475,12 @@ function BaseModelConfigForm() {
   const providerFamily = llmProvider === "responses" ? "openai" : llmProvider;
   const llmLocked = generationLocked(cfg);
 
-  const keyPlaceholder = (isSet: boolean) => (isSet ? t("keyConfigured") : "sk-…");
+  const selfHosted = mineruProvider === "self_hosted";
+  const mineruKeyReset = cfg.mineru_api_key_set && (selfHosted || cfg.mineru_provider === "self_hosted") && (
+    mineruProvider !== cfg.mineru_provider ||
+    mineruBaseUrl.trim().replace(/\/+$/, "") !== (cfg.mineru_base_url ?? "").trim().replace(/\/+$/, "")
+  );
+  const hasMineruKey = cfg.mineru_api_key_set && !mineruKeyReset;
   const responsesIdentityChanged = (llmProvider === "responses" || cfg.llm_provider === "responses") && (
     cfg.llm_provider !== llmProvider || cfg.llm_responses_provider !== responses.provider ||
     cfg.llm_responses_endpoint !== responses.endpoint || cfg.llm_responses_api_version !== responses.api_version
@@ -925,10 +940,11 @@ function BaseModelConfigForm() {
                 <SelectContent>
                   <SelectItem value="302">302.AI</SelectItem>
                   <SelectItem value="official">{t("mineruProviderOfficial")}</SelectItem>
+                  <SelectItem value="self_hosted">{t("mineruProviderSelfHosted")}</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
-            <Field>
+            {!selfHosted && <Field>
               <FieldLabel htmlFor="mineru-model">
                 {mineruProvider === "302" ? t("mineruVersion") : t("mineruModel")}
               </FieldLabel>
@@ -964,7 +980,7 @@ function BaseModelConfigForm() {
                   )}
                 </SelectContent>
               </Select>
-            </Field>
+            </Field>}
             <Field>
               <FieldLabel htmlFor="mineru-url">MinerU Base URL</FieldLabel>
               <Input
@@ -972,18 +988,15 @@ function BaseModelConfigForm() {
                 disabled={cfg.locked_fields.includes("mineru_base_url")}
                 value={mineruBaseUrl}
                 onChange={(event) => setMineruBaseUrl(event.target.value)}
-                placeholder={
-                  mineruProvider === "302"
-                    ? "https://api.302ai.cn"
-                    : "https://mineru.net/api/v4"
-                }
+                aria-describedby="mineru-url-description"
+                placeholder={selfHosted ? "http://127.0.0.1:8001"
+                  : mineruProvider === "302" ? "https://api.302ai.cn" : "https://mineru.net/api/v4"}
               />
-              <FieldDescription>
-                {mineruProvider === "302"
-                  ? t("mineru302Pricing")
-                  : t("mineruOfficialPricing")}
+              <FieldDescription id="mineru-url-description" className="[overflow-wrap:anywhere]">
+                {selfHosted ? t("mineruSelfHostedHint")
+                  : mineruProvider === "302" ? t("mineru302Pricing") : t("mineruOfficialPricing")}
               </FieldDescription>
-              {mineruProvider === "302" && canReuse302Key && !cfg.mineru_api_key_set && (
+              {mineruProvider === "302" && canReuse302Key && !hasMineruKey && (
                 <Button
                   type="button"
                   size="sm"
@@ -998,7 +1011,7 @@ function BaseModelConfigForm() {
               )}
             </Field>
             <Field>
-              <FieldLabel htmlFor="mineru-key">MinerU API Key</FieldLabel>
+              <FieldLabel htmlFor="mineru-key">{selfHosted ? t("optionalApiKey") : "MinerU API Key"}</FieldLabel>
               <Input
                 id="mineru-key"
                 disabled={cfg.locked_fields.includes("mineru_api_key")}
@@ -1006,9 +1019,13 @@ function BaseModelConfigForm() {
                 autoComplete="off"
                 value={mineruKey}
                 onChange={(event) => setMineruKey(event.target.value)}
-                placeholder={keyPlaceholder(cfg.mineru_api_key_set)}
+                aria-describedby="mineru-key-description"
+                placeholder={hasMineruKey ? t("keyConfigured") : selfHosted ? "" : "sk-…"}
               />
-              <FieldDescription>{t("secretDescription")}</FieldDescription>
+              <FieldDescription id="mineru-key-description">
+                {mineruKeyReset ? t("mineruKeyReset")
+                  : selfHosted && !hasMineruKey ? t("mineruSelfHostedKey") : t("secretDescription")}
+              </FieldDescription>
             </Field>
           </div>
         </SettingsRow>

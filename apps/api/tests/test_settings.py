@@ -298,6 +298,46 @@ def test_mineru_provider_follows_base_url_host(
     assert normalized["mineru_base_url"] == expected_base_url
 
 
+def test_saved_self_hosted_service_does_not_inherit_a_cloud_key():
+    from sag_api.services.settings_service import apply_overrides
+
+    configured = Settings.model_construct(mineru_provider="302", mineru_api_key="cloud-key")
+    apply_overrides(configured, {"mineru_provider": "self_hosted", "mineru_base_url": "http://localhost:8001"})
+    assert configured.mineru_api_key is None
+    assert configured.mineru_configured
+
+
+@pytest.mark.asyncio
+async def test_self_hosted_mineru_partial_saves_keep_the_provider_and_scope_keys(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from sag_api.db.models import Setting
+    from sag_api.services import settings_service
+
+    configured = Settings.model_construct(
+        mineru_provider="self_hosted", mineru_base_url="http://localhost:8001", mineru_api_key="local-key"
+    )
+    monkeypatch.setattr(settings_service, "_settings", configured)
+    monkeypatch.setattr(settings_service, "_MODEL_CONFIG_SOURCES", {})
+    row = Setting(scope="global", key="model_config", value={})
+    session = AsyncMock()
+    session.scalar.return_value = row
+
+    # The form sends only the edited URL when the provider comes from the environment.
+    url = "http://localhost:18001"
+    saved = await settings_service.save_model_config(session, {"mineru_base_url": url})
+    assert saved["mineru_provider"] == row.value["mineru_provider"] == "self_hosted"
+    assert not saved["mineru_api_key_set"] and row.value["mineru_api_key"] is None
+
+    await settings_service.save_model_config(session, {"mineru_api_key": "new-key"})
+    await settings_service.save_model_config(session, {"mineru_base_url": url + "/"})
+    assert configured.mineru_api_key == "new-key"
+    await settings_service.save_model_config(
+        session, {"mineru_provider": "302", "mineru_base_url": "https://api.302ai.cn"}
+    )
+    assert configured.mineru_api_key is None and row.value["mineru_api_key"] is None
+
+
 def test_default_model_output_limit_is_20000(monkeypatch):
     monkeypatch.delenv("SAG_LLM_MAX_TOKENS", raising=False)
     assert Settings(_env_file=None).llm_max_tokens == 20_000
