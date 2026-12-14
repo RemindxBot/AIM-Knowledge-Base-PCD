@@ -36,7 +36,7 @@ describe('model tools', () => {
     const value = await tool.execute({ query: '上传限制', limit: 50 }, { signal: controller.signal } as any)
 
     expect(tool.name).toBe('kg_search')
-    expect(Object.keys(tool.parameters.properties)).toEqual(['query', 'namespaces', 'mode', 'limit'])
+    expect(Object.keys(tool.parameters.properties ?? {})).toEqual(['query', 'namespaces', 'mode', 'limit'])
     expect(tool.parameters.required).toEqual(['query'])
     expect(tool.isConcurrencySafe?.({ query: '上传限制' })).toBe(true)
     expect(client.calls[0]).toEqual({
@@ -65,7 +65,7 @@ describe('model tools', () => {
     const text = (tool.output.render({}, value as any)[0] as any).text
 
     expect(tool.name).toBe('kg_read')
-    expect(Object.keys(tool.parameters.properties)).toEqual(['evidence_ref', 'offset', 'max_chars', 'include_events'])
+    expect(Object.keys(tool.parameters.properties ?? {})).toEqual(['evidence_ref', 'offset', 'max_chars', 'include_events'])
     expect(client.calls[0]?.params).toEqual({ evidenceRef: 'YWJj', offset: 0, maxChars: 20_000, includeEvents: false })
     expect(text).toContain('甲😀乙')
     expect(text).toContain('kg_read')

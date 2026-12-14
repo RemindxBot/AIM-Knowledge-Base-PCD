@@ -238,17 +238,19 @@ If you can't install the CLI, open **Settings → Integrations → Knowledge MCP
 
 ### Use KG in DeepSeek Harness
 
-Connect your knowledge base to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with `@aim-lab/dsh-kg`. The plugin has its own version. Plugin **0.0.2** supports **DeepSeek Harness 0.2.2-rc.5**.
+Connect your knowledge base to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with `@aim-lab/dsh-kg`. The plugin has its own version. Plugin **0.0.3** supports **DeepSeek Harness 0.3.0-rc.1**.
 
 Start KG and [build the plugin](integrations/dsh-kg/docs/releasing.md). Run these commands from the directory containing the archive.
 
 ```sh
-dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.3.tgz
 dsh plugin --profile web exec dsh-kg doctor
 dsh --profile web
 ```
 
 Ask dsh: “Search KG for the upload limit and cite the original text.” See the [plugin usage guide](integrations/dsh-kg/docs/usage.md) for connection options and supported capabilities.
+
+The [Web branding plugin](integrations/dsh-brand/README.md) and [no-web-search preset](integrations/dsh-no-web-search-preset/README.md) are optional. The preset disables the built-in `web_search` and `web_fetch` tools and leaves the default preset unchanged.
 
 ### Use SAG as a model (OpenAI-compatible)
 
@@ -335,7 +337,7 @@ apps/
     │   └── tools/          Built-in and remote MCP Agent tools
     └── sag_agent/          Framework-independent Agent runtime core
 deploy/                     Deployment initialization assets
-integrations/dsh-kg/        Local DeepSeek Harness plugin and embedded runtime
+integrations/               DeepSeek Harness KG plugin, embedded runtime, branding and preset
 docs/assets/readme/         README screenshots and diagrams
 ```
 

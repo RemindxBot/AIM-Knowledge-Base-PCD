@@ -8,22 +8,22 @@ The default `local` mode connects to a running KG application. It uses KG REST o
 
 ## Compatibility
 
-The current dsh-kg **0.0.2** supports DeepSeek Harness **0.2.2-rc.5**.
+The current dsh-kg **0.0.3** supports DeepSeek Harness **0.3.0-rc.1**.
 
-Prepare Node.js 24 and pnpm 11.7.0, with `dsh` and `pnpm` on PATH. KG must include **Settings → Integrations → Connect dsh** and the local connector API.
+Prepare Node.js 24.22.3 and pnpm 11.7.0, with `dsh` and `pnpm` on PATH. KG must include **Settings → Integrations → Connect dsh** and the local connector API.
 
 ## Install and start
 
 Start KG first. To install the supported dsh host, run the following command.
 
 ```sh
-npm install --global @deepseek-ai/dsh@0.2.2-rc.5
+npm install --global @deepseek-ai/dsh@0.3.0-rc.1
 ```
 
 Run these commands from the directory containing the local package archive.
 
 ```sh
-dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.3.tgz
 dsh plugin --profile web exec dsh-kg doctor
 dsh --profile web
 ```
@@ -111,7 +111,7 @@ To develop or debug plugin changes, build a local package from the plugin worksp
 ```sh
 pnpm install --frozen-lockfile
 pnpm run pack
-dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.3.tgz
 ```
 
 Then run `dsh plugin --profile web exec dsh-kg doctor` and start or restart that profile.

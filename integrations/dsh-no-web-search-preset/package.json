@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-no-web-search-preset",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Agent preset that disables the built-in web_search and web_fetch tools.",
   "type": "module",
@@ -17,5 +17,9 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.3.0-rc.1"
   }
 }

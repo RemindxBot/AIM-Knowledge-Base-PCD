@@ -238,17 +238,19 @@ cp -r "$SKILL_SRC/skill" ~/.codex/skills/sag-knowledge
 
 ### 在 DeepSeek Harness 中使用 KG
 
-通过 `@aim-lab/dsh-kg` 将知识库接入 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。插件独立编号，当前版本 **0.0.2** 支持 **DeepSeek Harness 0.2.2-rc.5**。
+通过 `@aim-lab/dsh-kg` 将知识库接入 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。插件独立编号，当前版本 **0.0.3** 支持 **DeepSeek Harness 0.3.0-rc.1**。
 
 启动知识库，按[打包说明](integrations/dsh-kg/docs/releasing.md)构建插件，然后在压缩包所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.3.tgz
 dsh plugin --profile web exec dsh-kg doctor
 dsh --profile web
 ```
 
 可以在 dsh 中提问“在 KG 中查找上传限制，并给出原文依据。”连接方式和插件能力详见[插件使用指南](integrations/dsh-kg/docs/usage.zh.md)。
+
+可按需安装 [Web 品牌插件](integrations/dsh-brand/README.md)和[无联网搜索预设](integrations/dsh-no-web-search-preset/README.md)。该预设禁用内置的 `web_search` 和 `web_fetch`，保留原有的默认预设。
 
 ### 作为模型被调用（OpenAI 兼容）
 
@@ -337,7 +339,7 @@ apps/
     │   └── tools/          内置工具与远端 MCP Agent 工具
     └── sag_agent/          与框架无关的 Agent Runtime Core
 deploy/                     部署初始化资源
-integrations/dsh-kg/        本地构建的 DeepSeek Harness 插件及嵌入式运行时
+integrations/               DeepSeek Harness 知识库插件、嵌入式运行时、品牌插件和预设
 docs/assets/readme/         README 配图与示意图
 ```
 

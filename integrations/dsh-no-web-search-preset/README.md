@@ -4,12 +4,12 @@
 
 ## 安装与选择
 
-本预设适用于智能体桌面版和 Web 版，目标版本为 `0.2.2-rc.5`，无需构建。
+预设 `1.0.1` 对应 DeepSeek Harness `0.3.0-rc.1` 的[标准预设](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/packages/bundle/web-app/presets/standard.patch.yml)，无需构建。通过命令行安装时可使用 Node.js 24.22.3。
 
 - **桌面版**：在「插件」页点击「添加插件」，输入本目录的绝对路径。如果已从其他目录安装同名包，请先切回「标准」，再从插件页移除旧包并重新安装。
 - **Web 版**：在仓库根目录执行 `dsh plugin --profile web add ./integrations/dsh-no-web-search-preset`。
 
-重启智能体，新建会话并选择「无联网搜索」。目录安装会链接到本地文件，使用期间请保留该目录。
+重启智能体，新建会话并选择「无联网搜索」。目录安装会链接到本地文件，使用期间请保留该目录。若希望安装后可以移走源码，在预设目录执行 `npm pack`，用生成的 `local-dsh-no-web-search-preset-1.0.1.tgz` 路径替换安装命令中的目录路径。
 
 卸载时先切回「标准」。桌面版从插件页移除 `@local/dsh-no-web-search-preset`；Web 版执行 `dsh plugin --profile web remove @local/dsh-no-web-search-preset`。
 
@@ -20,6 +20,8 @@
 **这不是断网模式。** 命令行和其他插件仍可能访问网络。其他预设和全局插件注册的工具不受这两个开关控制。
 
 ## 验证与升级
+
+升级到 `0.3.0-rc.1` 后，使用上面的安装命令重新添加预设。新版保留标准模式的 `apply_patch` 和 `cordis_inspect`。如果曾在设置中编辑预设或手动写入 profile 补丁，请按[官方迁移说明](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.1/docs/upgrade-guide/v0.2.3-alpha.2/office-tools-renamed-document/guide.zh.md)将旧的 `tool-office` 行和包名更新为 `tool-document` 和 `@deepseek-ai/dsh-tool-document`。加载 `office` 技能后，可以使用 `document_render`、`document_convert` 和 `document_recalculate`。
 
 Web 版安装后运行 `dsh --profile web --dump-config`，在 `preset-no-web-search` 的 `config.plugins` 中找到 `tool-web`，确认 `search: false` 和 `fetch: false` 同时生效。不要只搜索工具名称：提示词仍会提到它们，其他预设也可能注册它们。
 

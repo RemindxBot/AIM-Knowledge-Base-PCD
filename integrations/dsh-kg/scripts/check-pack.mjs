@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
@@ -26,7 +27,7 @@ const listing = execFileSync('tar', ['-tzf', archive], tarOptions)
 const entries = listing.split(/\r?\n/u).filter(Boolean)
 const required = [
   'package/package.json', 'package/lib/index.js', 'package/lib/index.d.ts', 'package/lib/cli.js',
-  'package/lib/dsh-kg-cli.js', 'package/cordis.patch.yml',
+  'package/lib/dsh-kg-cli.js', 'package/cordis.patch.yml', 'package/client.js',
   'package/runtime/pyproject.toml', 'package/runtime/uv.lock',
   'package/runtime/src/dsh_kg_runtime/__main__.py', 'package/scripts/setup-runtime.mjs',
   'package/docs/embedded.md', 'package/THIRD_PARTY_NOTICES',
@@ -146,11 +147,14 @@ const supportedDshVersion = manifest.peerDependencies['@deepseek-ai/dsh-settings
 if (actualDshVersion !== supportedDshVersion) {
   throw new Error(`check:pack requires dsh ${supportedDshVersion}, got ${actualDshVersion}`)
 }
-execFileSync(process.execPath, [dsh, 'plugin', '--profile', 'web', 'add', archivePath], {
-  cwd: installation,
-  env: profileEnvironment,
-  stdio: 'inherit',
-})
+function installBundle(path) {
+  execFileSync(process.execPath, [dsh, 'plugin', '--profile', 'web', 'add', path], {
+    cwd: installation,
+    env: profileEnvironment,
+    stdio: 'inherit',
+  })
+}
+installBundle(archivePath)
 
 function profileExec(args) {
   return spawnSync(process.execPath, [dsh, 'plugin', '--profile', 'web', 'exec', 'dsh-kg', ...args], {
@@ -309,6 +313,37 @@ async function checkWebProfile(expectInvalidMode) {
   }
 }
 
+const { composeEntries, createRuntimeResolution, loadProfileDirectory } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-app-boot')).href)
+const withWebIntegrations = process.argv.includes('--with-web-integrations')
+if (withWebIntegrations) {
+  const brand = JSON.parse(await readFile('../dsh-brand/package.json', 'utf8'))
+  installBundle(resolve('../dsh-brand/artifacts', `aim-lab-dsh-brand-${brand.version}.tgz`))
+  installBundle(resolve('../dsh-no-web-search-preset'))
+}
+const loadedProfile = loadProfileDirectory('dsh-kg-pack', profileDir, host.anchor)
+assert.deepEqual(loadedProfile.skippedBundles, [], 'The host skipped a bundle in the clean Web profile')
+if (withWebIntegrations) {
+  const rows = composeEntries([...loadedProfile.layers.map(layer => layer.patches), loadedProfile.patches])
+  const row = id => rows.find(entry => entry.id === id)
+  assert.equal(row('dsh-brand').name, '@aim-lab/dsh-brand')
+  assert.ok(!row('dsh-brand').disabled)
+  assert.equal(row('ui-brand-official').disabled, true)
+  assert.equal(row('agent-preset-registry').config.default, 'standard')
+
+  // Keep the full host preset, including platform guards and newly added tools.
+  const expected = structuredClone(row('preset-standard').config.plugins)
+  const preset = row('preset-no-web-search').config
+  assert.equal(preset.id, 'no-web-search')
+  const web = expected.find(plugin => plugin.id === 'tool-web')
+  web.config = { ...web.config, search: false, fetch: false }
+  const persona = expected.find(plugin => plugin.id === 'persona')
+  const prefix = preset.plugins.find(plugin => plugin.id === 'persona').config.prefix
+  assert.ok(prefix.startsWith(persona.config.prefix))
+  persona.config.prefix = prefix
+  assert.deepEqual(preset.plugins, expected)
+  process.stdout.write('verified brand and no-web-search against the installed standard preset\n')
+}
+
 await checkWebProfile(false)
 await writeFile(join(profileDir, 'cordis.patch.yml'), '- id: dsh-kg\n  config:\n    mode: invalid\n')
 await checkWebProfile(true)
@@ -325,11 +360,7 @@ async function collectCordisTargets(directory, targets) {
   }
 }
 
-// 0.2 supplies host packages through its runtime resolver and no longer writes
-// physical host-module links into the profile. Inspect the official resolution too.
-const { createRuntimeResolution, loadProfileDirectory } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-app-boot')).href)
-const loadedProfile = loadProfileDirectory('dsh-kg-pack', profileDir, host.anchor)
-if (loadedProfile.skippedBundles.length !== 0) throw new Error(`installed host skipped a compatible bundle: ${JSON.stringify(loadedProfile.skippedBundles)}`)
+// Host packages may be supplied by the runtime resolver without physical links in the profile.
 const resolution = await createRuntimeResolution({ installAnchor: host.anchor, profile: loadedProfile, home: isolatedDshHome })
 const cordisTargets = new Set()
 await collectCordisTargets(join(isolatedDshHome, 'profiles'), cordisTargets)
