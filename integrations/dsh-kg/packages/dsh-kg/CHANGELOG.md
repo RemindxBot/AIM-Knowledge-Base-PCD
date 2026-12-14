@@ -1,5 +1,11 @@
 # Changelog
 
+## @aim-lab/dsh-kg 0.0.3
+
+- Target DeepSeek Harness [0.3.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1). Use Node.js `^24.22.3` or `>=26.13.1`.
+- Use the public tool presentation API and verify the plugin with the native tool registry and session projection services.
+- Reinstall the matching archive in your existing profile and run `dsh plugin --profile web exec dsh-kg doctor`. The embedded engine remains at `zleap-sag==0.15.0`.
+
 ## @aim-lab/dsh-kg 0.0.2
 
 - Renamed the package to `@aim-lab/dsh-kg` and adopted a version independent of AIM Knowledge Base.

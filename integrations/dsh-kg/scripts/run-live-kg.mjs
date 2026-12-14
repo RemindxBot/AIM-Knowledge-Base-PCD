@@ -65,7 +65,9 @@ const runDsh = (args, options) => /\.[cm]?js$/iu.test(dshBin)
   ? exec(process.execPath, [dshBin, ...args], options)
   : exec(dshBin, args, options)
 const dshVersion = await runDsh(['--version'], { env, timeout: 30000 })
-assert.equal(dshVersion.stdout.trim(), '0.2.2-rc.5', 'DSH_BIN must select the exact supported published host')
+const manifest = JSON.parse(await readFile(join(integrationRoot, 'packages/dsh-kg/package.json'), 'utf8'))
+const supportedDshVersion = manifest.peerDependencies['@deepseek-ai/dsh-settings']
+assert.equal(dshVersion.stdout.trim(), supportedDshVersion, 'DSH_BIN must select the exact supported published host')
 let dshBinaryPath = dshBin
 if (!isAbsolute(dshBinaryPath)) {
   for (const directory of env.PATH.split(delimiter)) {
@@ -76,7 +78,7 @@ if (!isAbsolute(dshBinaryPath)) {
 const installAnchor = createRequire(await realpath(dshBinaryPath)).resolve('@deepseek-ai/dsh/package.json')
 const hostManifest = JSON.parse(await readFile(installAnchor, 'utf8'))
 assert.equal(hostManifest.name, '@deepseek-ai/dsh')
-assert.equal(hostManifest.version, '0.2.2-rc.5')
+assert.equal(hostManifest.version, supportedDshVersion)
 env.DSH_BIN = dshBinaryPath
 env.DSH_HOME = join(evidence, 'dsh-home')
 const profileDir = join(env.DSH_HOME, 'profiles/live-acceptance')
@@ -150,7 +152,7 @@ async function check(readOnly = false) {
   } finally { clearTimeout(timer) }
 }
 const summary = { backend: 'real KG API', engine: 'published zleap-sag 0.15.0', modelBoundary: 'deterministic-local-fixture',
-  dshVersion: '0.2.2-rc.5', packageArchive: archive, profileDir, installedPackage,
+  dshVersion: hostManifest.version, packageArchive: archive, profileDir, installedPackage,
   externalModelsValidated: false, apiOrigin: origin, modelOrigin: `http://127.0.0.1:${modelPort}/v1`, evidenceDirectory: evidence, completed: false, ownedProcessesStopped: false }
 let api
 try {
@@ -164,10 +166,11 @@ try {
   await check()
   const main = JSON.parse(await readFile(join(evidence, 'registered-tools.json'), 'utf8'))
   assert.equal(main.completed, true)
-  assert.equal(new Set(main.toolCalls.map(call => call.name)).size, 11)
+  assert.equal(main.registeredTools.length, 12)
+  assert.deepEqual([...new Set(main.toolCalls.map(call => call.name))].sort(), main.registeredTools)
   summary.mainChecks = main.checks.length
-  summary.registeredTools = 11
-  console.log(`PASS real KG registered tools: ${summary.mainChecks} checks, all 11 tools`)
+  summary.registeredTools = main.registeredTools.length
+  console.log(`PASS real KG registered tools: ${summary.mainChecks} checks, all ${summary.registeredTools} tools`)
   const connectionBefore = JSON.parse(await readFile(connectionFile, 'utf8'))
   await stop(api)
   api = startApi()

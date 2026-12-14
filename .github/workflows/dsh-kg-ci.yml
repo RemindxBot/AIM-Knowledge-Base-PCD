@@ -3,13 +3,17 @@ name: dsh-kg CI
 on:
   pull_request:
     paths:
+      - integrations/dsh-brand/**
       - integrations/dsh-kg/**
+      - integrations/dsh-no-web-search-preset/**
       - apps/api/**
       - .github/workflows/dsh-kg-*.yml
   push:
     branches: [main, dev]
     paths:
+      - integrations/dsh-brand/**
       - integrations/dsh-kg/**
+      - integrations/dsh-no-web-search-preset/**
       - apps/api/**
       - .github/workflows/dsh-kg-*.yml
   workflow_call:
@@ -24,7 +28,7 @@ concurrency:
 
 jobs:
   verify:
-    name: dsh 0.2.2-rc.5 and zleap-sag 0.15.0
+    name: dsh 0.3.0-rc.1 and zleap-sag 0.15.0
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -57,10 +61,12 @@ jobs:
           node scripts/check-release.mjs
       - name: Install exact host
         run: |
-          npm install --prefix "$RUNNER_TEMP/dsh-host" --no-audit --no-fund @deepseek-ai/dsh@0.2.2-rc.5
+          npm install --prefix "$RUNNER_TEMP/dsh-host" --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.1
           echo "DSH_BIN=$RUNNER_TEMP/dsh-host/node_modules/.bin/dsh" >> "$GITHUB_ENV"
-      - name: Verify clean package installation and Web startup
-        run: pnpm run check:pack
+      - name: Verify the KG and brand packages with the no-web-search preset
+        run: |
+          npm --prefix ../dsh-brand run pack
+          pnpm run check:pack --with-web-integrations
       - name: Verify real KG upload, processing, retrieval and restart
         run: |
           uv sync --project ../../apps/api --frozen --extra dev

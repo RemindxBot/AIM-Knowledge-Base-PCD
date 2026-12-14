@@ -4,23 +4,21 @@ dsh-kg lets DeepSeek Harness use your KG knowledge base for search, reading, aut
 
 ## Compatibility
 
-- This source package: `0.0.2`; DeepSeek Harness: `0.2.2-rc.5`.
-- Node.js: `^22.19.0` or `>=24.0.0`; Node.js 24 is recommended. Both `dsh` and `pnpm` must be on PATH.
+- Plugin `0.0.3` targets DeepSeek Harness `0.3.0-rc.1` with exact host dependencies.
+- Use Node.js `^24.22.3` or `>=26.13.1`. This build was tested with Node.js 24.22.3 and pnpm 11.7.0. Keep both `dsh` and `pnpm` on PATH.
 - KG must include the Connect dsh setting and local connector API.
 - Embedded engine: `zleap-sag==0.15.0`. See [advanced configuration](docs/embedded.md).
 
-The previously published `0.1.1` plugin is for older dsh hosts and cannot be installed on dsh 0.2. Other host versions have not been verified.
-
 ## Quick start
 
-Start KG. For a fresh dsh installation, run `npm install --global @deepseek-ai/dsh@0.2.2-rc.5`.
+Start KG. For a fresh dsh installation, run `npm install --global @deepseek-ai/dsh@0.3.0-rc.1`.
 
 ### Install the local archive
 
 Run these commands from the directory containing the local package archive.
 
 ```sh
-dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.3.tgz
 dsh plugin --profile web exec dsh-kg doctor
 dsh --profile web
 ```
@@ -60,14 +58,14 @@ To develop or debug plugin changes, build a local package from the plugin worksp
 ```sh
 pnpm install --frozen-lockfile
 pnpm run pack
-dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.3.tgz
 ```
 
 Then run `dsh plugin --profile web exec dsh-kg doctor` and start or restart that profile.
 
 ## Upgrade and recovery
 
-After upgrading the host, [install the local archive](#install-the-local-archive) that matches the host version. An unversioned `update` can keep a previously pinned version. Run `setup` and `doctor` again. Your credentials remain in dsh Credentials.
+After upgrading dsh, [install the matching local archive](#install-the-local-archive) in the same profile. An unversioned `update` can keep a previously pinned version. Keep the same `DSH_HOME` to reuse saved credentials. Run `doctor` before restarting Web. If it cannot connect, check that KG is running and repeat `setup`.
 
 If a plugin prevents Web startup, remove it first:
 

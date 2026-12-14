@@ -8,22 +8,22 @@
 
 ## 兼容版本
 
-当前 dsh-kg **0.0.2** 支持 DeepSeek Harness **0.2.2-rc.5**。
+当前 dsh-kg **0.0.3** 支持 DeepSeek Harness **0.3.0-rc.1**。
 
-准备 Node.js 24 和 pnpm 11.7.0，确保 `dsh` 与 `pnpm` 在 PATH 中。KG 需要包含 **设置 → 集成 → 连接 dsh** 和本地连接器 API。
+准备 Node.js 24.22.3 和 pnpm 11.7.0，确保 `dsh` 与 `pnpm` 在 PATH 中。KG 需要包含 **设置 → 集成 → 连接 dsh** 和本地连接器 API。
 
 ## 安装并启动
 
 先启动 KG。安装当前支持的 dsh 宿主时，执行以下命令。
 
 ```sh
-npm install --global @deepseek-ai/dsh@0.2.2-rc.5
+npm install --global @deepseek-ai/dsh@0.3.0-rc.1
 ```
 
 在安装包所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.3.tgz
 dsh plugin --profile web exec dsh-kg doctor
 dsh --profile web
 ```
@@ -111,7 +111,7 @@ dsh 会使用已注册的工具执行这些任务。删除文档时会请求用�
 ```sh
 pnpm install --frozen-lockfile
 pnpm run pack
-dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.3.tgz
 ```
 
 随后运行 `dsh plugin --profile web exec dsh-kg doctor`，再启动或重启对应 profile。

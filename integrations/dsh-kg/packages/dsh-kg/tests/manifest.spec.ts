@@ -31,8 +31,8 @@ describe('package manifest', () => {
     expect(manifest.files).toContain('runtime')
     expect(manifest.files).toContain('README.md')
     expect(manifest.files).toContain('README.zh.md')
-    expect(manifest.peerDependencies['@deepseek-ai/cordis']).toBe('~4.1.0')
-    const supportedHostRange = '0.2.2-rc.5'
+    expect(manifest.peerDependencies['@deepseek-ai/cordis']).toBe('~4.2.0')
+    const supportedHostRange = '0.3.0-rc.1'
     expect(manifest.peerDependencies['@deepseek-ai/dsh-tools']).toBe(supportedHostRange)
     expect(manifest.peerDependencies['@deepseek-ai/dsh-subprocess']).toBe(supportedHostRange)
     for (const hostPeer of [
@@ -45,12 +45,15 @@ describe('package manifest', () => {
       '@deepseek-ai/dsh-app-boot',
     ]) {
       expect(manifest.dependencies[hostPeer]).toBeUndefined()
-      expect(manifest.peerDependencies[hostPeer]).toBe(hostPeer === '@deepseek-ai/cordis' ? '~4.1.0' : supportedHostRange)
+      expect(manifest.peerDependencies[hostPeer]).toBe(hostPeer === '@deepseek-ai/cordis' ? '~4.2.0' : supportedHostRange)
     }
     expect(Object.keys(manifest.dependencies).filter(name => name in manifest.peerDependencies)).toEqual([])
     for (const [name, version] of Object.entries(manifest.peerDependencies)) {
       expect(manifest.devDependencies[name], `${name} must mirror its host peer for development`).toBeDefined()
-      if (name.startsWith('@deepseek-ai/dsh-')) expect(manifest.devDependencies[name]).toBe('0.2.2-rc.5')
+      if (name.startsWith('@deepseek-ai/dsh-')) {
+        expect(version).toBe(supportedHostRange)
+        expect(manifest.devDependencies[name]).toBe(version)
+      }
     }
     expect(manifest.files).toContain('THIRD_PARTY_NOTICES')
     expect(manifest.scripts.build).toContain('build-cli.mjs')
@@ -65,8 +68,8 @@ describe('package manifest', () => {
       platform: 'web', immediately: true,
       inject: ['@deepseek-ai/dsh-client-ui-tool'],
     })
-    expect(manifest.peerDependencies['@deepseek-ai/dsh-attachment']).toBe('0.2.2-rc.5')
-    expect(manifest.devDependencies['@deepseek-ai/dsh-attachment']).toBe('0.2.2-rc.5')
+    expect(manifest.peerDependencies['@deepseek-ai/dsh-attachment']).toBe('0.3.0-rc.1')
+    expect(manifest.devDependencies['@deepseek-ai/dsh-attachment']).toBe('0.3.0-rc.1')
   })
 
   it('preserves bundled license comments and generates notices from installed manifests', async () => {

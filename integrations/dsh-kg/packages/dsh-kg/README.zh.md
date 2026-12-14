@@ -4,23 +4,21 @@ dsh-kg 让 DeepSeek Harness 使用 KG 个人知识库，包括检索、阅读、
 
 ## 兼容版本
 
-- 本源码插件：`0.0.2`；DeepSeek Harness：`0.2.2-rc.5`。
-- Node.js：`^22.19.0` 或 `>=24.0.0`，推荐 Node.js 24；`dsh` 和 `pnpm` 需要在 PATH 中。
+- 插件 `0.0.3` 的宿主依赖固定为 DeepSeek Harness `0.3.0-rc.1`。
+- 支持 Node.js `^24.22.3` 或 `>=26.13.1`。本次验证使用 Node.js 24.22.3 和 pnpm 11.7.0。请确保 `dsh` 和 `pnpm` 位于 PATH 中。
 - KG：包含“连接 dsh”设置和本地连接器 API。
 - embedded 引擎：`zleap-sag==0.15.0`，详见[高级配置](docs/embedded.md)。
 
-旧插件 `0.1.1` 用于旧版 dsh，不能安装到 dsh 0.2。其他宿主版本未验证。
-
 ## 开始使用
 
-先启动 KG。首次安装 dsh 可运行 `npm install --global @deepseek-ai/dsh@0.2.2-rc.5`。
+先启动 KG。首次安装 dsh 可运行 `npm install --global @deepseek-ai/dsh@0.3.0-rc.1`。
 
 ### 安装本地包
 
 在安装包所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.3.tgz
 dsh plugin --profile web exec dsh-kg doctor
 dsh --profile web
 ```
@@ -60,14 +58,14 @@ KG 会声明当前可用的操作；缺少的能力不会被调用。删除文�
 ```sh
 pnpm install --frozen-lockfile
 pnpm run pack
-dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web add ./artifacts/aim-lab-dsh-kg-0.0.3.tgz
 ```
 
 随后运行 `dsh plugin --profile web exec dsh-kg doctor`，再启动或重启对应 profile。
 
 ## 升级与恢复
 
-升级宿主后，请安装与宿主版本匹配的本地插件压缩包。不带版本号的 `update` 可能会保留之前固定的旧版本。安装后重新执行 `setup` 和 `doctor`，连接凭据仍由 dsh Credentials 保存。
+升级 dsh 后，请在原来的 profile 中[安装匹配的本地压缩包](#安装本地包)。不带版本号的 `update` 可能会保留之前固定的旧版本。沿用原来的 `DSH_HOME` 可以复用 dsh 保存的凭据。重启 Web 前运行 `doctor`，若连接失败，先确认 KG 已启动，再重新执行 `setup`。
 
 若插件阻止 Web 启动，可以先运行：
 
