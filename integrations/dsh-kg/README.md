@@ -2,7 +2,7 @@
 
 dsh-kg 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 KG 知识库插件，让 dsh 检索和阅读知识、上传文件、写入笔记并管理文档。
 
-本地 KG 版本基于 [AIM Knowledge Base 官方源码](https://github.com/boyanilu/AIM-Knowledge-Base/tree/d538cfe8b05f22362c4eaf7e7370d63b8aff3053)。
+插件与 [AIM Knowledge Base](../../README-CN.md) 独立编号。构建安装包时使用[插件清单](packages/dsh-kg/package.json)中的版本号。
 
 ## 安装和连接
 

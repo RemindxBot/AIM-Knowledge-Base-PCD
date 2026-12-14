@@ -67,7 +67,7 @@ Then run `dsh plugin --profile web exec dsh-kg doctor` and start or restart that
 
 ## Upgrade and recovery
 
-After upgrading the host, explicitly install the matching plugin. An unversioned `update` can retain an exact old version. After installing `0.2.0`, run `setup` and `doctor` again; credentials remain in dsh Credentials.
+After upgrading the host, [install the local archive](#install-the-local-archive) that matches the host version. An unversioned `update` can keep a previously pinned version. Run `setup` and `doctor` again. Your credentials remain in dsh Credentials.
 
 If a plugin prevents Web startup, remove it first:
 

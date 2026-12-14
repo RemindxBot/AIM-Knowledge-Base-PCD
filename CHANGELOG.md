@@ -12,20 +12,28 @@ AIM Knowledge Base follows Semantic Versioning independently of SAG. Each [relea
 
 ### Upgrade notes
 
-- Docker Compose now defaults to `qwen3-vl-embedding` with 2560 dimensions. For existing indexes, keep the previous embedding model, endpoint and dimensions until you rebuild the vectors (#32).
-- Embeddings can reuse the LLM key only for compatible providers on the same origin. Set `SAG_EMBEDDING_API_KEY` if the embedding endpoint uses a different origin (#32).
+- Docker Compose now defaults to DashScope’s `qwen3-vl-embedding` with 2560 dimensions. Keep your existing model, endpoint, API key and dimensions until you rebuild the index. If you relied on the old defaults, set `SAG_EMBEDDING_MODEL=Qwen/Qwen3-Embedding-4B`, `SAG_EMBEDDING_BASE_URL=https://api.302ai.cn/v1` and `SAG_EMBEDDING_DIMENSIONS=1024` in the root `.env` before upgrading (#32).
+- Embeddings can reuse an OpenAI-compatible LLM key only when both endpoints share the same scheme, host and effective port. Otherwise, set `SAG_EMBEDDING_API_KEY` or save a separate key in Settings (#32).
+- Docker Compose now allows two hours for MinerU polling by default. API proxy forwarding is opt-in through `SAG_HTTP_PROXY` and `SAG_HTTPS_PROXY` (#32).
 
 ### Added
 
-- Track document processing and deletion by stage, including extraction progress for individual chunks (#25, #29, #31).
-- Hide sources from default search, chat and MCP queries while keeping them available for explicit selection (#27).
-- Added an optional DSH preset that disables the built-in `web_search` and `web_fetch` tools (#33).
+- Track document processing by stage, see how many chunks have been extracted and follow deletion through five stages (#25, #29, #31).
+- Hide sources from default search, chat, agent and MCP queries while keeping them available for explicit selection (#27).
+- Configure public URLs, upload limits, job concurrency, search settings and knowledge bundle limits through Docker Compose (#32).
+- Disable the built-in `web_search` and `web_fetch` tools with an optional DSH preset (#33).
 
 ### Fixed
 
-- OCTX exports skip events without entities. Imports can reuse compatible vectors when model names differ only by case or provider prefix (#28, #30).
+- OCTX exports skip events without entities (#28). Imports can reuse vectors across endpoints when normalized model names, dimensions and other compatibility settings match. Model name comparisons ignore case and provider prefixes (#30).
 - Deleting documents and sources now cleans up associated files and image vectors more reliably (#31).
-- Aligned release checks, README badges and desktop updates with AIM Knowledge Base versions and the project’s own GitHub repository.
+- The Web and desktop sidebars now show the version from the Web package. Release checks, README badges and desktop updates use AIM Knowledge Base versions and the project's own GitHub repository (#35).
+
+### Maintenance
+
+- Updated all stages of the Web Docker image to Node.js 24 (#32).
+- Stabilized API tests for job queues, streaming and teardown (#33).
+- Updated the agent guide for DSH packaging, presets and skills (#34).
 
 ## [0.0.3] - 2026-12-10
 

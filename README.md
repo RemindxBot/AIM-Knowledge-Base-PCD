@@ -238,9 +238,9 @@ If you can't install the CLI, open **Settings → Integrations → Knowledge MCP
 
 ### Use KG in DeepSeek Harness
 
-Connect your KG knowledge base to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with `dsh-kg`. The current plugin, **dsh-kg 0.0.2**, supports **DeepSeek Harness 0.2.2-rc.5**.
+Connect your knowledge base to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with `@aim-lab/dsh-kg`. The plugin has its own version. Plugin **0.0.2** supports **DeepSeek Harness 0.2.2-rc.5**.
 
-Start KG, build or download the local `@aim-lab/dsh-kg` package archive (`aim-lab-dsh-kg-0.0.2.tgz`), and install the plugin:
+Start KG and [build the plugin](integrations/dsh-kg/docs/releasing.md). Run these commands from the directory containing the archive.
 
 ```sh
 dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.2.tgz
@@ -485,7 +485,7 @@ These are the application/API strategy names; the application maps `multi` to th
 
 Configure 302.AI, TypeSafe, or a custom JEV service in **Settings → Knowledge → Retrieval** (default model: `jev-latest`, separate API key), then select **JEV reranking**. Saving the service alone does not enable it. The default deadline is 30 seconds; failures return an error unless coarse fallback is enabled.
 
-Supported on LanceDB and Elasticsearch; pgvector is currently unsupported. PostgreSQL relational storage can use JEV with a supported vector backend. Existing retrieval settings remain until JEV is selected; documents do not need reindexing. See the [benchmark results and cost estimates](CHANGELOG.md#jev-reranking).
+JEV supports LanceDB and Elasticsearch. Support for pgvector is currently unavailable. PostgreSQL relational storage can use JEV with a supported vector backend. Existing retrieval settings remain until JEV is selected. Documents do not need reindexing. See the [historical SAG benchmark results and cost estimates](https://github.com/boyanilu/AIM-Knowledge-Base/blob/cc784f54203b6b2e169cf4c3100a4f158712a888/CHANGELOG.md#jev-reranking).
 
 #### Storage backends
 

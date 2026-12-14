@@ -236,19 +236,19 @@ cp -r "$SKILL_SRC/skill" ~/.codex/skills/sag-knowledge
 
 不方便安装 CLI 时，可以在 SAG 中打开 **设置 → 集成 → 知识库 MCP**，选择 HTTP 或本地命令，把完整配置复制粘贴到 Agent 的 MCP 配置文件里。HTTP 配置已自动带入当前 JWT，默认开放全部信源，也可以通过 `source_id` 限定范围。
 
-### 在 DeepSeek Harness 中使用 SAG
+### 在 DeepSeek Harness 中使用 KG
 
-通过 `dsh-sag` 将 SAG 知识库接入 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。当前插件 **dsh-sag 0.2.0** 支持 **DeepSeek Harness 0.2.0-rc.2**。
+通过 `@aim-lab/dsh-kg` 将知识库接入 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。插件独立编号，当前版本 **0.0.2** 支持 **DeepSeek Harness 0.2.2-rc.5**。
 
-启动 SAG，待 dsh-sag 0.2.0 发布到 npm 后安装并运行插件：
+启动知识库，按[打包说明](integrations/dsh-kg/docs/releasing.md)构建插件，然后在压缩包所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add @zleap-ai/dsh-sag@0.2.0
-dsh plugin --profile web exec dsh-sag doctor
+dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.2.tgz
+dsh plugin --profile web exec dsh-kg doctor
 dsh --profile web
 ```
 
-在 dsh 中说：“在 SAG 中查找上传限制，并给出原文依据。”连接方式和插件能力详见[插件使用指南](integrations/dsh-sag/docs/usage.zh.md)。
+可以在 dsh 中提问“在 KG 中查找上传限制，并给出原文依据。”连接方式和插件能力详见[插件使用指南](integrations/dsh-kg/docs/usage.zh.md)。
 
 ### 作为模型被调用（OpenAI 兼容）
 
@@ -337,7 +337,7 @@ apps/
     │   └── tools/          内置工具与远端 MCP Agent 工具
     └── sag_agent/          与框架无关的 Agent Runtime Core
 deploy/                     部署初始化资源
-integrations/dsh-sag/       独立发布的 DeepSeek Harness 插件及 embedded 运行时
+integrations/dsh-kg/        本地构建的 DeepSeek Harness 插件及嵌入式运行时
 docs/assets/readme/         README 配图与示意图
 ```
 
@@ -487,7 +487,7 @@ config = EngineConfig.from_env()
 
 在“设置 → 知识库 → 检索”配置 302.AI、TypeSafe 官方或自定义 JEV 服务（默认 `jev-latest`，独立 API Key），再选择 **JEV 精排**。仅保存服务不会启用；默认限时 30 秒、失败报错，可选择粗排降级。
 
-支持 LanceDB、Elasticsearch，暂不支持 pgvector；PostgreSQL 作为关系库不受影响。未启用时沿用原检索策略，已有文档无需重新入库。效果与成本见[更新日志](CHANGELOG.md#jev-reranking)。
+支持 LanceDB、Elasticsearch，暂不支持 pgvector。PostgreSQL 作为关系库不受影响。未启用时沿用原检索策略，已有文档无需重新入库。效果与成本可参考 [SAG 历史评测](https://github.com/boyanilu/AIM-Knowledge-Base/blob/cc784f54203b6b2e169cf4c3100a4f158712a888/CHANGELOG.md#jev-reranking)。
 
 #### 存储后端
 
