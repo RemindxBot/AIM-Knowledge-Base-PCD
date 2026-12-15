@@ -24,7 +24,7 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../package
 const actualProfile = Boolean(values['profile-dir'] && values['dsh-home'] && values['install-anchor'] && values['packed-package'])
 const require = createRequire(actualProfile ? resolve(values['install-anchor']) : join(packageRoot, 'package.json'))
 const load = name => import(pathToFileURL(require.resolve(name)).href)
-const [{ boot, readProfilePatches, loadProfileDirectory, createRuntimeResolution, PluginPackages },
+const [appBoot,
   { default: ConfigEditor }, { LocalCredentialProvider }, { default: SettingsForms },
   { default: PersistedSessionDataService }, { default: SessionProjectionRegistry },
   { default: SystemPrompt }, NativeToolRegistry, { default: ToolsService }, { ToolCallId }] = await Promise.all([
@@ -33,6 +33,10 @@ const [{ boot, readProfilePatches, loadProfileDirectory, createRuntimeResolution
   load('@deepseek-ai/dsh-system-prompt'), load('@deepseek-ai/dsh-tool-registry-native'),
   load('@deepseek-ai/dsh-tools'), load('@deepseek-ai/dsh-llm'),
 ])
+const {
+  boot, readProfilePatches, loadProfileDirectory, createRuntimeResolution, PluginPackages,
+  evaluatePluginCompatibility, pluginCompatibilityWarning,
+} = appBoot
 const DshKg = actualProfile ? undefined : await import(pathToFileURL(join(packageRoot, 'lib/index.js')).href)
 const { createCliRuntime } = actualProfile ? {} : await import(pathToFileURL(join(packageRoot, 'lib/cli/runtime.js')).href)
 const { runCli } = actualProfile ? {} : await import(pathToFileURL(join(packageRoot, 'lib/cli.js')).href)
@@ -43,11 +47,12 @@ assert.equal(new URL(descriptor.apiUrl).hostname, '127.0.0.1', 'Acceptance must 
 const token = descriptor.accessToken
 const bootstrapAuth = values['bootstrap-auth'] ? JSON.parse(await readFile(resolve(values['bootstrap-auth']), 'utf8')) : undefined
 process.env.KG_DSH_CONNECTION_FILE = resolve(values.connection)
-const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'))
+const manifest = JSON.parse(await readFile(join(actualProfile ? values['packed-package'] : packageRoot, 'package.json'), 'utf8'))
+const issue = evaluatePluginCompatibility(manifest)
+if (issue) throw new Error(pluginCompatibilityWarning(issue))
 const hostVersions = {}
 for (const name of ['dsh-app-boot', 'dsh-settings', 'dsh-credentials-local', 'dsh-tools']) {
   hostVersions[name] = JSON.parse(await readFile(require.resolve(`@deepseek-ai/${name}/package.json`), 'utf8')).version
-  assert.equal(hostVersions[name], manifest.peerDependencies[`@deepseek-ai/${name}`])
 }
 const resultPath = join(evidence, 'registered-tools.json')
 const previous = values['read-only'] ? JSON.parse(await readFile(resultPath, 'utf8')) : undefined
@@ -59,7 +64,7 @@ if (!previous && !actualProfile) {
   const bundle = join(dir, 'node_modules/kg-live-bundle')
   await mkdir(bundle, { recursive: true })
   await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'dsh-kg-live-acceptance-profile', dsh: { profile: { bundles: ['kg-live-bundle'] } } }))
-  await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'kg-live-bundle', version: '1.0.0', peerDependencies: manifest.peerDependencies, dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
+  await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'kg-live-bundle', version: '1.0.0', engines: manifest.engines, dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
   await writeFile(join(bundle, 'cordis.patch.yml'), '- insert:\n    - id: config-editor\n      name: cordis:config-editor\n    - id: settings\n      name: cordis:settings\n    - id: dsh-kg\n      name: cordis:dsh-kg\n      config:\n        requestTimeoutMs: 30000\n        connectionCacheTtlMs: 1\n        discoveryUrls: [http://127.0.0.1:1]\n')
   await writeFile(join(dir, 'cordis.patch.yml'), '# Isolated real KG acceptance profile\n- id: dsh-kg\n  config:\n    maxReadChars: 12000\n')
   await writeFile(join(dir, 'cordis.yml'), '[]\n')
@@ -104,7 +109,7 @@ async function host() {
   if (actualProfile) {
     const installAnchor = resolve(values['install-anchor'])
     const profile = loadProfileDirectory('dsh-kg-live', dir, installAnchor)
-    assert.deepEqual(profile.skippedBundles, [], 'The packed KG bundle must pass real host peer checks')
+    assert.deepEqual(profile.skippedBundles, [], 'The installed host must accept the packed KG bundle')
     assert.ok(profile.layers.some(layer => layer.packageName === '@aim-lab/dsh-kg'))
     const profileContext = { name: 'live-acceptance', home, dir, patchPath: join(dir, 'cordis.patch.yml'),
       cwd: evidence, installAnchor, startedBundles: profile.layers.map(layer => layer.packageName), overlayPaths: [], telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED }

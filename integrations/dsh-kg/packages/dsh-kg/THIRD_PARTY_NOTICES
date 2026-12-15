@@ -114,7 +114,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-app-boot@0.3.0-rc.1
+## @deepseek-ai/dsh-app-boot@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/boot/app-boot)
 License: MIT
@@ -142,7 +142,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-atomic-write@0.3.0-rc.1
+## @deepseek-ai/dsh-atomic-write@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/util/atomic-write)
 License: MIT
@@ -170,7 +170,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-brand@0.3.0-rc.1
+## @deepseek-ai/dsh-brand@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/util/brand)
 License: MIT
@@ -198,7 +198,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-credentials-local@0.3.0-rc.1
+## @deepseek-ai/dsh-credentials-local@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/credentials/credentials-local)
 License: MIT
@@ -226,7 +226,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-credentials@0.3.0-rc.1
+## @deepseek-ai/dsh-credentials@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/credentials/credentials)
 License: MIT
@@ -254,7 +254,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-error@0.3.0-rc.1
+## @deepseek-ai/dsh-error@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/util/error)
 License: MIT
@@ -282,7 +282,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-home-paths@0.3.0-rc.1
+## @deepseek-ai/dsh-home-paths@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/util/home-paths)
 License: MIT
@@ -310,7 +310,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-launch-environment@0.3.0-rc.1
+## @deepseek-ai/dsh-launch-environment@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/util/launch-environment)
 License: MIT
@@ -338,7 +338,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-native-command@0.3.0-rc.1
+## @deepseek-ai/dsh-native-command@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/util/native-command)
 License: MIT
@@ -366,7 +366,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## @deepseek-ai/dsh-official-bundles@0.3.0-rc.1
+## @deepseek-ai/dsh-official-bundles@0.3.0-rc.2
 
 Source: git+https://github.com/deepseek-ai/deepseek-harness.git (directory: packages/util/official-bundles)
 License: MIT
