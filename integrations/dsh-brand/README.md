@@ -4,16 +4,16 @@
 
 ## 安装
 
-插件 `0.1.2` 适配 DeepSeek Harness `0.3.0-rc.1` Web。本地打包使用 Node.js 24.22.3。
+插件 `0.1.3` 已在 DeepSeek Harness `0.3.0-rc.2` Web 上验证。安装本版后，从 `0.3.0-rc.1` 升级到后续 0.x 版本（含预发布版）时，无需同步升级插件。本地打包使用 Node.js 24.22.3。
 
 本插件是零依赖、无构建步骤的 DSH bundle，可直接以本地目录安装；也可以在插件目录中打包后再安装：
 
 ```sh
 npm run pack
-dsh plugin --profile web add ./artifacts/aim-lab-dsh-brand-0.1.2.tgz
+dsh plugin --profile web add ./artifacts/aim-lab-dsh-brand-0.1.3.tgz
 ```
 
-也可以把压缩包路径换成插件目录的绝对路径。升级时在原来的 Web profile 中执行上面的 `add` 命令，重启 DSH 后刷新页面。在侧边栏的「插件」页确认 `@aim-lab/dsh-brand` 已启用。
+也可以把压缩包路径换成插件目录的绝对路径。升级插件时在原来的 Web profile 中执行上面的 `add` 命令，重启 DSH 后刷新页面。在侧边栏的「插件」页确认 `@aim-lab/dsh-brand` 已启用。
 
 ## 使用
 

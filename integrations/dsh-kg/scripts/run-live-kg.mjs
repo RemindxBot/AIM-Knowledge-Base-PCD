@@ -65,9 +65,6 @@ const runDsh = (args, options) => /\.[cm]?js$/iu.test(dshBin)
   ? exec(process.execPath, [dshBin, ...args], options)
   : exec(dshBin, args, options)
 const dshVersion = await runDsh(['--version'], { env, timeout: 30000 })
-const manifest = JSON.parse(await readFile(join(integrationRoot, 'packages/dsh-kg/package.json'), 'utf8'))
-const supportedDshVersion = manifest.peerDependencies['@deepseek-ai/dsh-settings']
-assert.equal(dshVersion.stdout.trim(), supportedDshVersion, 'DSH_BIN must select the exact supported published host')
 let dshBinaryPath = dshBin
 if (!isAbsolute(dshBinaryPath)) {
   for (const directory of env.PATH.split(delimiter)) {
@@ -78,7 +75,7 @@ if (!isAbsolute(dshBinaryPath)) {
 const installAnchor = createRequire(await realpath(dshBinaryPath)).resolve('@deepseek-ai/dsh/package.json')
 const hostManifest = JSON.parse(await readFile(installAnchor, 'utf8'))
 assert.equal(hostManifest.name, '@deepseek-ai/dsh')
-assert.equal(hostManifest.version, supportedDshVersion)
+assert.equal(dshVersion.stdout.trim(), hostManifest.version, 'DSH CLI and its installed package disagree')
 env.DSH_BIN = dshBinaryPath
 env.DSH_HOME = join(evidence, 'dsh-home')
 const profileDir = join(env.DSH_HOME, 'profiles/live-acceptance')

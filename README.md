@@ -238,12 +238,12 @@ If you can't install the CLI, open **Settings → Integrations → Knowledge MCP
 
 ### Use KG in DeepSeek Harness
 
-Connect your knowledge base to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with `@aim-lab/dsh-kg`. The plugin has its own version. Plugin **0.0.3** supports **DeepSeek Harness 0.3.0-rc.1**.
+Connect your knowledge base to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) with `@aim-lab/dsh-kg`. The plugin has its own version. Plugin **0.0.4** was tested with **DeepSeek Harness 0.3.0-rc.2**. It accepts DSH 0.x releases from `0.3.0-rc.1` onward, including prereleases.
 
 Start KG and [build the plugin](integrations/dsh-kg/docs/releasing.md). Run these commands from the directory containing the archive.
 
 ```sh
-dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.3.tgz
+dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.4.tgz
 dsh plugin --profile web exec dsh-kg doctor
 dsh --profile web
 ```

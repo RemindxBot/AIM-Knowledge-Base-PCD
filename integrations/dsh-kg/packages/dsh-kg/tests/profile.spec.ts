@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { boot, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
+import { boot, getDshRuntimeVersion, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import ConfigEditor from '@deepseek-ai/dsh-config-editor'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import SettingsForms from '@deepseek-ai/dsh-settings'
@@ -34,9 +34,10 @@ async function profile(name = 'chosen') {
   await mkdir(bundle, { recursive: true })
   const hostPackage = join(dir, 'node_modules', '@deepseek-ai', 'dsh')
   await mkdir(hostPackage, { recursive: true })
-  await writeFile(join(hostPackage, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.3.0-rc.1' }))
+  const version = getDshRuntimeVersion()
+  await writeFile(join(hostPackage, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version }))
   await writeFile(join(dir, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: ['fixture-bundle'] } } }))
-  await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'fixture-bundle', version: '1.0.0', peerDependencies: { '@deepseek-ai/dsh-settings': '0.3.0-rc.1' }, dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
+  await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'fixture-bundle', version: '1.0.0', peerDependencies: { '@deepseek-ai/dsh-settings': version }, dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
   await writeFile(join(bundle, 'cordis.patch.yml'), `- insert:
     - id: config-editor
       name: cordis:config-editor
@@ -112,7 +113,7 @@ describe('selected-profile connection persistence', () => {
     try { await cli.store.save(descriptor) } finally { await cli.dispose() }
     const bundleRoot = join(home, 'standalone-plugin')
     await mkdir(join(bundleRoot, 'lib'), { recursive: true })
-    await writeFile(join(bundleRoot, 'package.json'), JSON.stringify({ type: 'module', version: '0.0.3' }))
+    await writeFile(join(bundleRoot, 'package.json'), JSON.stringify({ type: 'module', version: '1.2.3' }))
     const { build } = await import('esbuild')
     const output = join(bundleRoot, 'lib', 'dsh-kg-cli.js')
     await build({

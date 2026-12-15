@@ -6,7 +6,7 @@
  * README: "replacing the brand means composing another package that occupies
  * the same slots").
  *
- * DSH 0.3.0-rc.1 renders the headline beside the hero brand slot in HeroShell.
+ * DSH renders the headline beside the hero brand slot in HeroShell.
  */
 window.__ModuleLoader__.load({
   id: '@aim-lab/dsh-brand',

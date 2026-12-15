@@ -8,6 +8,10 @@ AIM Knowledge Base follows Semantic Versioning independently of SAG. Each [relea
 
 ## [Unreleased]
 
+### Changed
+
+- The KG plugin 0.0.4, Web branding plugin 0.1.3 and no-web-search preset 1.0.2 were tested with DeepSeek Harness `0.3.0-rc.2`. Install each integration you use once in your existing profile. Later DSH 0.x releases, including prereleases, no longer require a new package just because the host version changed.
+
 ## [0.0.4] - 2026-12-14
 
 ### Upgrade notes

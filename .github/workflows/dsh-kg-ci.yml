@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   verify:
-    name: dsh 0.3.0-rc.1 and zleap-sag 0.15.0
+    name: DSH integrations and zleap-sag 0.15.0
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -59,9 +59,10 @@ jobs:
         run: |
           node --test scripts/tests/release.test.mjs
           node scripts/check-release.mjs
-      - name: Install exact host
+      - name: Install the DSH development baseline
         run: |
-          npm install --prefix "$RUNNER_TEMP/dsh-host" --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.1
+          dsh_version=$(node -p "require('./packages/dsh-kg/package.json').devDependencies['@deepseek-ai/dsh-app-boot']")
+          npm install --prefix "$RUNNER_TEMP/dsh-host" --no-audit --no-fund "@deepseek-ai/dsh@$dsh_version"
           echo "DSH_BIN=$RUNNER_TEMP/dsh-host/node_modules/.bin/dsh" >> "$GITHUB_ENV"
       - name: Verify the KG and brand packages with the no-web-search preset
         run: |
