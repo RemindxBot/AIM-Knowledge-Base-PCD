@@ -1,4 +1,6 @@
-# MinerU 4.4.6 部署与使用
+# 自托管 MinerU 部署与使用
+
+选择「自托管 MinerU」并填写服务地址后，SAG 会自动识别任务接口，无需手动选择协议。第 1 至 4 节介绍如何部署 MinerU 4.4.6。已有 MinerU 3.4.5 服务时，可直接从[第 5 节](#5-接入-sag-后端)开始。
 
 ## 1. 安装与下载模型
 
@@ -71,7 +73,7 @@ SAG_DOCUMENT_PARSER=mineru
 SAG_MINERU_PROVIDER=self_hosted
 SAG_MINERU_BASE_URL=http://127.0.0.1:8001
 SAG_MINERU_ALLOW_PRIVATE_BASE_URL=true
-# 可选：指定解析档位（flash/basic/standard/advanced），留空使用服务端默认
+# 仅 V1 Tasks API 支持指定解析档位（flash/basic/standard/advanced），留空使用服务端默认
 # SAG_MINERU_TIER=
 # 可选：若启动 api-server 时配置了 --api-key，则在此填入同一 Key
 # SAG_MINERU_API_KEY=
@@ -79,17 +81,36 @@ SAG_MINERU_ALLOW_PRIVATE_BASE_URL=true
 
 也可以保留 `SAG_DOCUMENT_PARSER=auto`，配置好 MinerU 后，PDF 会优先使用该服务。上面的启动命令允许匿名访问，`SAG_MINERU_API_KEY` 可留空。如果后端使用 HTTP 代理，将 `127.0.0.1` 和 `localhost` 加入后端进程的 `NO_PROXY` 环境变量。
 
-在 Web 设置页的文档解析配置中，也可以选择「自托管 MinerU」，填写服务地址并按需输入密钥。切换到或离开自托管服务，或更改自托管地址时，旧密钥不会带到新地址。私网访问权限和解析档位仍由后端环境变量控制。档位留空时，服务端依次从 `standard`、`basic`、`flash`、`advanced` 中选择首个可用档位。
+在 Web 设置页的文档解析配置中，也可以选择「自托管 MinerU」，填写服务地址并按需输入密钥。切换到或离开自托管服务，或更改自托管地址时，旧密钥不会带到新地址。私网访问权限和解析档位仍由后端环境变量控制。使用 V1 Tasks API 时，档位留空会让服务端依次从 `standard`、`basic`、`flash`、`advanced` 中选择首个可用档位。
+
+### 接入已有的 MinerU 3.4.5 服务
+
+已有 `mineru-api` 服务时，填写服务根地址，端口按实际部署修改。下面以本机的 8010 端口为例。
+
+```dotenv
+SAG_DOCUMENT_PARSER=mineru
+SAG_MINERU_PROVIDER=self_hosted
+SAG_MINERU_BASE_URL=http://127.0.0.1:8010
+SAG_MINERU_ALLOW_PRIVATE_BASE_URL=true
+```
+
+SAG 向 3.4.5 提交任务时使用 `backend=pipeline` 和 `lang_list=ch`，忽略 `SAG_MINERU_TIER`。两种协议的任务状态和解析结果缓存相互独立，切换协议后不会沿用另一种协议的任务 ID 或解析结果。
+
+### 自动识别任务接口
+
+SAG 先请求 `GET /v1/health`，未识别出 V1 时再请求 `GET /health`，必要时通过 `GET /openapi.json` 确认可用的任务接口。识别成功后，后端会将协议缓存 5 分钟。
+
+如果更换了同一地址上的 MinerU 服务，原协议的任务创建接口已不存在，SAG 会清除协议缓存，在下次解析时重新识别。超时或鉴权失败不会触发协议切换。此时请检查服务是否可达、代理配置和密钥。
 
 ### Docker Desktop 运行 SAG
 
 如果 SAG API 在容器内、MinerU 在宿主机上，参照仓库根目录的 `.env.example`，将上述 SAG 配置写入根目录 `.env`，并作以下调整：
 
 - 把 MinerU 启动命令中的监听地址改为 `--host 0.0.0.0`（或宿主机局域网 IP）。
-- 将 `SAG_MINERU_BASE_URL` 改为 `http://host.docker.internal:8001`（或宿主机局域网地址），保持 `SAG_MINERU_ALLOW_PRIVATE_BASE_URL=true`。容器内的 `127.0.0.1` 指向容器自身，不能用于访问宿主机服务。
+- 将 `SAG_MINERU_BASE_URL` 改为宿主机地址，端口与 MinerU 服务一致。上述 4.4.6 示例使用 `http://host.docker.internal:8001`，3.4.5 示例使用 `http://host.docker.internal:8010`。保持 `SAG_MINERU_ALLOW_PRIVATE_BASE_URL=true`。容器内的 `127.0.0.1` 指向容器自身，不能用于访问宿主机服务。
 - Compose 默认等待 MinerU 任务完成的时间为 2 小时。可在根目录 `.env` 用 `SAG_MINERU_POLL_TIMEOUT` 调整秒数，默认值为 `7200`。
 - 如需为 API 容器启用出站代理，在根目录 `.env` 设置 `SAG_HTTP_PROXY` 和 `SAG_HTTPS_PROXY`。Compose 会将它们映射到容器的代理环境变量。`SAG_NO_PROXY` 默认包含 `localhost,127.0.0.1,host.docker.internal`。若使用局域网地址访问 MinerU，请把对应主机或 IP 也加入此列表。
-- 在共享网络上，启动 MinerU 时用 `--api-key` 指定密钥，并将 `SAG_MINERU_API_KEY` 设为相同的值。
+- 在共享网络上为服务配置鉴权。4.4.6 可通过 `--api-key` 设置密钥，3.4.5 可在反向代理上配置 Bearer 鉴权。将 `SAG_MINERU_API_KEY` 设为相同的值。
 
 在仓库根目录执行 `docker compose up -d --force-recreate api`，使部署配置生效。Linux Docker 如未默认解析 `host.docker.internal`，需在 Compose 中为 API 服务添加 `extra_hosts: ["host.docker.internal:host-gateway"]`。
 
@@ -97,13 +118,17 @@ SAG_MINERU_ALLOW_PRIVATE_BASE_URL=true
 
 ### 验证 MinerU 服务
 
-在另一个 PowerShell 窗口运行：
+在另一个 PowerShell 窗口中，按服务版本运行对应的检查命令。
 
 ```powershell
+# MinerU 4.4.6
 curl.exe --noproxy "*" http://127.0.0.1:8001/v1/health
+
+# MinerU 3.4.5
+curl.exe --noproxy "*" http://127.0.0.1:8010/health
 ```
 
-响应应包含 `"status":"ok"`，并可通过 `version` 核对服务版本。若改用其他端口，验证命令也要使用该端口。
+4.4.6 的响应应包含 `"status":"ok"`。3.4.5 的响应应包含 `"status":"healthy"`、`"version":"3.4.5"` 和 `"protocol_version":2`。若改用其他端口，验证命令也要使用该端口。
 
 ### Windows 报 WinError 10013
 

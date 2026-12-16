@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from collections import OrderedDict
 from typing import Any
 
 import httpx
@@ -16,7 +17,7 @@ import pytest
 from sag_api.core.config import Settings
 from sag_api.core.errors import ConfigurationError, ServiceUnavailableError, UpstreamError
 from sag_api.jobs.tasks import _parser_state_values
-from sag_api.parsing import service
+from sag_api.parsing import mineru_auto, service
 from sag_api.parsing.mineru import MinerUClient, ParsePaused, _markdown_from_zip
 from sag_api.parsing.mineru_v1 import SelfHostedMinerUClient
 from sag_api.services import settings_service
@@ -108,6 +109,7 @@ class FakeV1Server:
         self.base = base
         self.markdown = markdown
         self.requests: list[httpx.Request] = []
+        self.probes: list[httpx.Request] = []
         self.upload_url: str | None = None
         self.polls: list[dict[str, Any]] | None = None
         self.overrides: dict[tuple[str, str], Any] = {}
@@ -120,6 +122,9 @@ class FakeV1Server:
         ]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/v1/health":
+            self.probes.append(request)
+            return httpx.Response(200, json={"status": "ok", "version": "4.4.6"})
         self.requests.append(request)
         key = (request.method, request.url.path)
         if key in self.overrides:
@@ -172,6 +177,7 @@ class FakeV1Server:
 
 @pytest.fixture
 def v1_server(monkeypatch):
+    monkeypatch.setattr(mineru_auto, "_protocols", OrderedDict())
     server = FakeV1Server()
     real_client = httpx.AsyncClient
 
@@ -206,6 +212,7 @@ async def test_self_hosted_v1_full_flow(v1_server, pdf):
     markdown = await client.parse(str(pdf), on_state=lambda state: _collect(states, state))
 
     assert markdown == "# Self hosted result\n"
+    assert [str(r.url) for r in v1_server.probes] == [f"{BASE}/v1/health"]
     assert v1_server.calls() == [
         ("POST", f"{BASE}/v1/tasks"),
         ("PUT", f"{BASE}{UPLOAD_PATH}"),
