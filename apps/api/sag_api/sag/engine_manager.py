@@ -42,7 +42,7 @@ from sag_api.sag.dto import (
 from sag_api.sag.engine_access import EngineAccess
 from sag_api.sag.errors import map_sag_errors
 from sag_api.sag.incremental_processor import IncrementalDocumentProcessor, ProgressCallback
-from sag_api.sag.lancedb_delete import VectorDeleteCallback, deleting_source_vectors
+from sag_api.sag.lancedb_delete import VectorDeleteCallback, delete_data_source
 from sag_api.sag.search_reader import SearchReader, search_source_timeout_seconds
 from sag_api.sag.universe_cursor import (
     decode_universe_cursor,
@@ -832,8 +832,7 @@ class EngineManager:
                         if isinstance(request, DeleteSourceRequest):
                             result = await slot.engine.delete_source(request)
                         else:
-                            with deleting_source_vectors(source_config_id, on_vector_progress):
-                                result = await slot.engine.delete_data_source(request)
+                            result = await delete_data_source(slot.engine, request, on_vector_progress)
                 finally:
                     async with slot.state_lock:
                         if slot.maintenance_requests == 0:

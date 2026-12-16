@@ -1,14 +1,16 @@
 """Remove a whole LanceDB source partition inside SAG's guarded vector write."""
 
-from collections.abc import Awaitable, Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from time import perf_counter
 
+from zleap.sag import DataEngine
 from zleap.sag.core.adapters import defaults, registry
-from zleap.sag.core.adapters.models import BulkResult, FailedItem
+from zleap.sag.core.adapters.models import BulkResult
 from zleap.sag.core.storage.index_schemas import MODE_INDEX_NAMES
+from zleap.sag.exceptions import StateError, VectorSyncError
+from zleap.sag.operations import DeleteDataSourceRequest, OperationResult
 
 _TABLE_KINDS = {
     "entity_vectors": "entities",
@@ -39,14 +41,26 @@ class _SourceDeletion:
 _deletion: ContextVar[_SourceDeletion | None] = ContextVar("source_vector_deletion", default=None)
 
 
-@contextmanager
-def deleting_source_vectors(
-    data_source_id: str, on_progress: VectorDeleteCallback | None = None,
-) -> Iterator[None]:
-    """Keep the range local to this task, even when other engines share the store."""
-    token = _deletion.set(_SourceDeletion(data_source_id, on_progress))
+async def delete_data_source(
+    engine: DataEngine, request: DeleteDataSourceRequest, on_progress: VectorDeleteCallback | None = None,
+) -> OperationResult:
+    """Do not acknowledge a whole-source deletion until LanceDB has swept the partition."""
+    vector = engine.resources.vector
+    if vector.provider != "lancedb":
+        return await engine.delete_data_source(request)
+    deletion = _SourceDeletion(request.data_source_id, on_progress)
+    token = _deletion.set(deletion)
     try:
-        yield
+        result = await engine.delete_data_source(request)
+        if result.status == "succeeded" and result.checkpoint == "ready" and not deletion.cleared:
+            # SAG 0.15 skips vector calls for empty relations and replays of a ready
+            # receipt. The engine slot is still drained. Use the same range guard and
+            # limited vector writer as a normal batch, including on a failed sweep's retry.
+            async with engine._operations().write_coordination():
+                await vector.delete("source_chunks", ())
+            if not deletion.cleared:
+                raise StateError("LanceDB did not confirm the source vector sweep")
+        return result
     finally:
         _deletion.reset(token)
 
@@ -56,13 +70,13 @@ class _BatchLanceDBVectorStore(defaults.LanceDBVectorStore):
         deletion = _deletion.get()
         if deletion is None:
             return await super().delete(collection, ids)
-        if not ids or deletion.cleared:
+        if deletion.cleared:
             return BulkResult(succeeded_ids=tuple(ids))
 
         from lancedb.expr import col
 
-        # SAG has hidden the source and holds its write lock at the first vector
-        # call. SQL cascades can remove children before a later batch sees their IDs.
+        # The range is hidden and write-coordinated. SQL cascades may already
+        # have removed children, so the incoming IDs can be incomplete or empty.
         indexes = MODE_INDEX_NAMES[self._storage_mode]
         kinds = tuple(_TABLE_KINDS.get(index, "other") for index in indexes)
         if deletion.on_progress is not None:
@@ -78,9 +92,11 @@ class _BatchLanceDBVectorStore(defaults.LanceDBVectorStore):
                     elapsed_ms = round((perf_counter() - started) * 1000)
                     result = VectorTableResult(position, getattr(receipt, "num_deleted_rows", None), elapsed_ms)
             except Exception as exc:
-                # Leave the batch unacknowledged so SAG can replay it after a failure.
-                reason = f"LanceDB batch delete failed ({type(exc).__name__})"
-                return BulkResult(failed_items=tuple(FailedItem(record_id, reason) for record_id in ids))
+                # A failed_items list cannot signal a failure when there are no IDs.
+                raise VectorSyncError(
+                    provider=self.provider, collection=index, failed_ids=tuple(ids), retryable=True,
+                    reason=f"LanceDB batch delete failed ({type(exc).__name__})",
+                ) from exc
             if deletion.on_progress is not None:
                 await deletion.on_progress(kinds, result)
         deletion.cleared = True
