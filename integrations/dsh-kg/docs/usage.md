@@ -105,7 +105,9 @@ The Web agent can select a strategy through a persona or global JEV settings. As
 
 Omit `limit` for ordinary local Q&A. Use 8 per independent topic, focused follow-up or ordinary embedded query. Use 12 when several relations must share a single query. For example, search axial elongation and shaft twist in the same turn with 8 hits each. Skip the redundant overview query.
 
-For a single search, `[3]` points to the third hit. If the answer cites several searches, `[2.3]` points to the third hit of the second search. For routine Q&A the skill requests at most 2,000 characters on a read. Explicit full-text requests can use larger pages within the configured limit.
+The skill numbers sources used in the answer and reuses a number for repeated citations. When a usable link to the original is available, the answer can link to it. Otherwise, the citation includes a number, the book or document title and the most specific known location, such as `[1] Exhibition Guide · Section 2.3 · Figure 2-3 Floor plan`. An `evidence_ref` is a tool argument and cannot be opened in a browser. For routine Q&A the skill requests at most 2,000 characters on a read. Explicit full-text requests can use larger pages within the configured limit.
+
+When asked to show a figure, the skill directs the model to embed the image path supplied by DSH in the answer. On Windows, start with the drive letter, as in `![Floor plan](<C:/My Files/plan.png>)`. If the host supplies no usable path, expand the `kg_read_image` tool result to view the returned attachment.
 
 ### Knowledge bases, documents and hits
 

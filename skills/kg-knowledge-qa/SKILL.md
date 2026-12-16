@@ -15,7 +15,7 @@ Local mode provides all tools. Embedded mode exposes only `kg_search` and `kg_re
 | --- | --- | --- |
 | `kg_search` | See below | Return citable text, evidence references and available images. |
 | `kg_read` | `evidence_ref`, `offset?: integer`, `max_chars?: integer`, embedded `include_events?: boolean` | Read a page on request. Locally this repeats the hit and cannot reach adjacent text. |
-| `kg_read_image` | `image_url`, `caption?` | Display a KG asset. Caption defaults to the filename. |
+| `kg_read_image` | `image_url`, `caption?` | Fetch a KG asset as a DSH image attachment. Caption defaults to the filename. |
 | `kg_list_sources` | `{}` | Resolve a named KB to its `sources[].id`. |
 | `kg_status` | `{}` | Diagnose connectivity and capabilities. |
 | `kg_list_documents` | `source_id?` | List files, statuses and `documents[].id`. |
@@ -58,7 +58,7 @@ Only the two parallel rows go together. Replace `<…>` with actual IDs or retur
 | 同一轮并行 2 | `kg_search` | `{"query":"尺寸标注 箭头方向","source_ids":["<KB ID>"],"strategy":"vector","limit":8}` |
 | 嵌入模式查指定空间 | `kg_search` | `{"query":"图纸比例","namespaces":["<namespace ID>"],"mode":"fast","limit":8}` |
 | 按要求摘录命中开头 | `kg_read` | `{"evidence_ref":"<evidence_ref>","offset":0,"max_chars":500}` |
-| 显示命中图片 | `kg_read_image` | `{"image_url":"<imageUrl>"}` |
+| 读取命中图片 | `kg_read_image` | `{"image_url":"<imageUrl>","caption":"图 2-3 展厅平面图"}` |
 | 只看文件清单 | `kg_list_documents` | `{"source_id":"<KB ID>"}` |
 | 查文档状态 | `kg_get_document` | `{"source_id":"<KB ID>","document_id":"<document ID>"}` |
 
@@ -83,13 +83,27 @@ Only the two parallel rows go together. Replace `<…>` with actual IDs or retur
 
 ### Figures
 
-Use visible images directly. For a specified file use host `read_image` and its returned path. For a KG figure match the caption or heading and call local `kg_read_image` once with the exact `imageUrl` including query parameters or a captioned KG asset link. Show the attachment. Clarify ambiguous matches. If unavailable, report provenance and stop. Never guess links, scan directories or describe unseen images.
+用户要看图时，**把图片直接嵌入最终回答，附图注和带编号的出处**。只请求看图时，这些通常就够了。
+
+- 查一张图用一个查询，按图号、图注和上下文核对。候选难以区分时询问书名或图号。对选中的图调用一次 `kg_read_image`，原样传入 `imageUrl`（含查询参数）和已有图注。`images` 为空时也可用原文中图注对应的 KG 图片链接。指定本地文件用宿主 `read_image`，已可见的图可直接解读。
+- 单独一行写 Markdown 图片，路径照抄 DSH 返回的 `Normalized copy` 只读副本路径或本地图片绝对路径。保留完整文件名，即使没有扩展名。Windows 从盘符起写，`/C:/` 会导致预览失败。正确示例为 `![图 2-3 展厅平面图](<C:/My Files/plan.png>)`。附件 ID 和需要鉴权的 KG 接口地址不能用于正文预览。
+- 仅在附件已返回但没有可用路径时，提示展开 `kg_read_image` 查看。原文明确缺图或取图失败就停止查图，给出带编号的出处和已知原因。除非用户要求排障，不再回读、重试或检查连接。不猜路径、扫描目录或凭文字推测画面。
 
 ## Response
 
-- **默认使用中文回答。** 外语提问和追问也用中文。用户明确指定其他语言或要求翻译时，按要求作答。直接引语保留原文。简答时每项一行，如 `面积 S = 3 × 4 = 12 cm²（推得）[1.2]`。保留精确关系，最后一步再舍入。校核题补一句判断与原因。答完最后一项即止。
-- 每条结论紧跟实际出处。单次检索用 `21 天 [3]《借阅手册》`。多次按调用顺序编号，`[2.3]` 指第 2 次搜索第 3 条命中，并行也按发出顺序计。只引用直接支持关系式的命中。常规引用用编号和必要的标题。仅在明确索要 `evidence_ref` 时附原值。Never invent provenance or mix MCP numbering.
-- 仅当要求精确摘录时，遵守指定边界，未指定则保留数值和适用条件。用代码块保留空白和重复行，引用、工具标题和分页信息放在块外。
-- 保留符号、单位、表头和脚注。数学式用 `\(…\)` 或 `\[…\]`，引用放在式外。点明影响结论的 OCR 缺陷。建模假设要对应具体特征。区分不同条件下的近似模型，不能仅凭章节或例题顺序推断依赖。
-- 仅按要求抽查格式。说明范围和计数单位，分别实查图片出现次数与去重数、定界符配对与公式正确性、文件存在与访问权限，无法检查要说明。
-- 只按明确要求写入，区分任务已接收与文档可用。
+**默认用中文回答**，包括外语提问和追问。用户指定语言或要求翻译时按要求作答，直接引语保留原文。先回答核心问题。简单问题可以简答，复杂问题按需展开依据、推导或比较，篇幅和结构随问题而定。
+
+### Sources
+
+为实际用到的资料编号，包括仅命中图片或图注的情况。同一出处复用编号，可在正文就近标注或在文末集中列出。
+
+- 有可用的原文链接时，让引用本身可点击，例如 `[[1]《阅览须知》第 3 条](原文链接)`。
+- 无可用链接时，写**引用编号 + 书名或文档名 + 已知的详细位置**，如 `[1]《展馆指南》· 第 2 章 2.3 节 · 第 16 页 · 图 2-3 展厅平面图`。若只知道库名和小节，可写 `[1] 来源库「读者服务」· 二、借阅期限`。
+
+只写能从命中确认的内容。不要只留裸编号、把库名当书名或为补齐格式再检索。`evidence_ref` 用于回读，不能当作链接，用户明确索要时才附上。
+
+### As needed
+
+- 区分原文和推导，保留影响结论的条件、符号、单位、表头和脚注。计算给出必要的公式和代入过程，最后舍入。校核说明判断依据。解释模型时说明假设对应的实际特征。
+- 精确摘录遵守指定边界，必要时用代码块保留空白和重复行。数学式用 `\(…\)` 或 `\[…\]`。出处放在引文和公式外，指出影响理解的 OCR 缺陷。
+- 仅按要求抽查格式，说明实查范围和局限。只按明确要求写入，区分任务已接收与文档可用。
