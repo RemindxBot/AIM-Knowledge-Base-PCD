@@ -39,7 +39,7 @@ class OctxPlanStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         elif not self.path.is_file():
             raise FileNotFoundError(self.path)
-        self._connection = sqlite3.connect(self.path, timeout=30)
+        self._connection = sqlite3.connect(self.path, timeout=30, isolation_level=None)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
         if create:
@@ -91,7 +91,6 @@ class OctxPlanStore:
             "INSERT OR IGNORE INTO metadata(key, value) VALUES ('namespace', ?)",
             (str(self.namespace),),
         )
-        self._connection.commit()
 
     def _verify_namespace(self) -> None:
         row = self._connection.execute(
@@ -102,10 +101,18 @@ class OctxPlanStore:
             raise OctxPlanError("plan store installation namespace does not match")
 
     def __enter__(self) -> OctxPlanStore:
+        # Build one source's plan in a single transaction while streaming its records.
+        self._connection.execute("BEGIN")
         return self
 
-    def __exit__(self, *_args: object) -> None:
-        self.close()
+    def __exit__(self, exc_type: object, *_args: object) -> None:
+        try:
+            if exc_type is None:
+                self._connection.commit()
+            else:
+                self._connection.rollback()
+        finally:
+            self.close()
 
     def close(self) -> None:
         if getattr(self, "_connection", None) is not None:
@@ -153,7 +160,6 @@ class OctxPlanStore:
                     self._json(payload),
                 ),
             )
-            self._connection.commit()
         except sqlite3.IntegrityError as error:
             raise OctxPlanError(f"duplicate {kind} identity: {octx_id}") from error
         return local_id
@@ -167,7 +173,6 @@ class OctxPlanStore:
             "INSERT OR IGNORE INTO entity_types(type_key, local_id) VALUES (?, ?)",
             (normalized, local_id),
         )
-        self._connection.commit()
         return local_id
 
     def iter_entity_types(self) -> Iterator[tuple[str, str]]:
@@ -208,7 +213,6 @@ class OctxPlanStore:
                 """,
                 (kind, left_id, right_id, local_id, self._json(payload)),
             )
-            self._connection.commit()
         except sqlite3.IntegrityError as error:
             raise OctxPlanError(
                 f"duplicate {kind} relation: {left_id} -> {right_id}"
