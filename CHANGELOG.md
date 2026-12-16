@@ -10,7 +10,12 @@ AIM Knowledge Base follows Semantic Versioning independently of SAG. Each [relea
 
 ### Changed
 
+- Closing the Knowledge Bundle export dialog now cancels a pending export. Once the ZIP is ready, closing the dialog stops any download still being prepared and keeps the completed ZIP available until it expires.
 - The KG plugin 0.0.4, Web branding plugin 0.1.3 and no-web-search preset 1.0.2 were tested with DeepSeek Harness `0.3.0-rc.2`. Install each integration you use once in your existing profile. Later DSH 0.x releases, including prereleases, no longer require a new package just because the host version changed.
+
+### Fixed
+
+- Bundle exports now clean up temporary files when they finish, fail or are cancelled. The server checks for expired transfers at startup and every 15 minutes. Windows cleanup handles read-only ZIPs and retries locked files without blocking other transfers.
 
 ## [0.0.4] - 2026-12-14
 

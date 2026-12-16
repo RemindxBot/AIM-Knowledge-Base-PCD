@@ -136,6 +136,24 @@ def test_remove_path_strict_handles_missing_and_raises_on_persistent_lock(tmp_pa
     assert isinstance(excinfo.value.__cause__, PermissionError)
 
 
+def test_readonly_retry_does_not_change_a_linked_release(tmp_path: Path, monkeypatch):
+    release = tmp_path / "published.octx"
+    release.write_bytes(b"immutable")
+    staged = tmp_path / "input.octx"
+    staged.hardlink_to(release)
+    release.chmod(0o400)
+    mode = release.stat().st_mode
+
+    def deny_unlink(path):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr("os.unlink", deny_unlink)
+    with pytest.raises(DeletionCleanupError):
+        remove_path_strict(staged, retries=1)
+    assert release.stat().st_mode == mode
+    assert release.read_bytes() == b"immutable"
+
+
 def test_octx_workspace_path_helpers_reject_traversal(tmp_path: Path):
     data_dir = str(tmp_path / "engine")
     expected_doc_ws = tmp_path / "engine" / "octx" / "document-workspaces" / "doc-1"

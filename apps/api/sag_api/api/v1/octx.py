@@ -11,7 +11,7 @@ from sag_api.core.deps import get_current_user, get_job_queue
 from sag_api.core.errors import ConflictError, ForbiddenError, NotFoundError
 from sag_api.db.models import OctxRelease, OctxSourceBinding, OctxTransfer, User
 from sag_api.db.models.octx import transition_transfer
-from sag_api.enums import OctxTransferStatus
+from sag_api.enums import OctxTransferDirection, OctxTransferStatus
 from sag_api.jobs import JobQueue
 from sag_api.schemas.octx import (
     OctxExportCreate,
@@ -19,6 +19,7 @@ from sag_api.schemas.octx import (
     OctxImportDecisionIn,
     OctxTransferOut,
 )
+from sag_api.services.knowledge_bundle_export import cancel_export_transfer, is_knowledge_bundle_transfer
 from sag_api.services.octx_conflict_service import ImportDecision
 from sag_api.services.octx_diagnostics_service import build_octx_diagnostic_snapshot
 from sag_api.services.octx_transfer_service import (
@@ -247,6 +248,8 @@ async def cancel_transfer(
     session: AsyncSession = Depends(get_session),
 ) -> OctxTransferOut:
     transfer = await _transfer(session, transfer_id)
+    if is_knowledge_bundle_transfer(transfer) and transfer.direction is OctxTransferDirection.EXPORT:
+        return OctxTransferOut.from_transfer(await cancel_export_transfer(session, transfer, user_id=_user.id))
     if transfer.status is OctxTransferStatus.SWITCHING:
         raise ConflictError("OCTX transfer can no longer be cancelled while switching")
     if transfer.status in {

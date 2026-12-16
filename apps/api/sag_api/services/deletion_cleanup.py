@@ -30,9 +30,18 @@ def _is_reparse_or_symlink(path: Path) -> bool:
     return bool(getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
 
 
+def _make_writable(path: str | Path) -> None:
+    # A staged .octx can be a hard link to an immutable published release.
+    # Changing its mode would also make the retained copy writable.
+    info = os.lstat(path)
+    if _is_reparse_or_symlink(Path(path)) or (stat.S_ISREG(info.st_mode) and info.st_nlink > 1):
+        raise PermissionError("refusing to change permissions on a linked file")
+    os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+
+
 def _clear_readonly(func, path: str, _exc_info) -> None:
     try:
-        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        _make_writable(path)
     except OSError:
         pass
     func(path)
@@ -68,7 +77,7 @@ def remove_path_strict(path: str | Path, *, retries: int = 3, delay: float = 0.0
                 try:
                     os.unlink(target)
                 except PermissionError:
-                    os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
+                    _make_writable(target)
                     os.unlink(target)
             return True
         except FileNotFoundError:

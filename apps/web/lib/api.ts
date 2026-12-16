@@ -1294,11 +1294,16 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getKnowledgeBundleTransfer,
-  downloadKnowledgeBundleArtifact: async (transferId: string): Promise<Blob> => {
+  cancelKnowledgeBundleExport: (transferId: string) =>
+    requestKnowledgeBundleTransfer(`/api/v1/knowledge-bundle/exports/${encodeURIComponent(transferId)}`, {
+      method: "DELETE",
+    }),
+  downloadKnowledgeBundleArtifact: async (transferId: string, signal?: AbortSignal): Promise<Blob> => {
     const token = getToken();
     const res = await fetch(
       `${API_BASE}/api/v1/knowledge-bundle/exports/${encodeURIComponent(transferId)}/artifact`,
       {
+        signal,
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           "Accept-Language": readClientLocale(),
