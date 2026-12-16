@@ -109,6 +109,8 @@ def _mineru_details(state: dict[str, Any] | None = None) -> tuple[str, str]:
         model = current.get("mineru_model")
         return "official", model if model in {"vlm", "pipeline"} else "vlm"
     if service == "self_hosted":
+        if current.get("mineru_model") == "pipeline":
+            return "self_hosted", "pipeline"
         tier = current.get("mineru_tier")
         return "self_hosted", tier if isinstance(tier, str) and tier else "default"
     if service == "302":
