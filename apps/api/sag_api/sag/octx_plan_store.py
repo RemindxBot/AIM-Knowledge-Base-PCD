@@ -101,7 +101,7 @@ class OctxPlanStore:
             raise OctxPlanError("plan store installation namespace does not match")
 
     def __enter__(self) -> OctxPlanStore:
-        # Build one source's plan in a single transaction while streaming its records.
+        # Callers that don't request intermediate commits keep one transaction.
         self._connection.execute("BEGIN")
         return self
 
@@ -118,6 +118,10 @@ class OctxPlanStore:
         if getattr(self, "_connection", None) is not None:
             self._connection.close()
             self._connection = None  # type: ignore[assignment]
+
+    def commit_segment(self) -> None:
+        self._connection.commit()
+        self._connection.execute("BEGIN")
 
     @staticmethod
     def _json(payload: Mapping[str, Any]) -> str:
@@ -246,21 +250,31 @@ class OctxPlanStore:
             raise OctxPlanError(f"unknown {kind}: {octx_id}")
         return dict(json.loads(row["payload"]))
 
-    def iter_records(self, kind: str) -> Iterator[dict[str, Any]]:
+    def iter_records(self, kind: str, *, offset: int = 0) -> Iterator[dict[str, Any]]:
         rows = self._connection.execute(
-            "SELECT payload FROM records WHERE kind = ? ORDER BY sequence",
-            (kind.strip().casefold(),),
+            "SELECT payload FROM records WHERE kind = ? ORDER BY sequence LIMIT -1 OFFSET ?",
+            (kind.strip().casefold(), offset),
         )
         for row in rows:
             yield dict(json.loads(row["payload"]))
 
-    def iter_relations(self, kind: str) -> Iterator[dict[str, Any]]:
+    def iter_relations(self, kind: str, *, offset: int = 0) -> Iterator[dict[str, Any]]:
         rows = self._connection.execute(
-            "SELECT payload FROM relations WHERE kind = ? ORDER BY sequence",
-            (kind.strip().casefold(),),
+            "SELECT payload FROM relations WHERE kind = ? ORDER BY sequence LIMIT -1 OFFSET ?",
+            (kind.strip().casefold(), offset),
         )
         for row in rows:
             yield dict(json.loads(row["payload"]))
+
+    def prefix_ids(self, kind: str, count: int) -> Iterator[str]:
+        """Read the deterministic IDs of a committed prefix without decoding payloads."""
+        table = "records" if kind in _RECORD_KINDS else "relations"
+        rows = self._connection.execute(
+            f"SELECT local_id FROM {table} WHERE kind = ? ORDER BY sequence LIMIT ?",  # noqa: S608
+            (kind, count),
+        )
+        for row in rows:
+            yield str(row["local_id"])
 
     def chunk_ids_for_event(self, event_id: str) -> list[str]:
         rows = self._connection.execute(

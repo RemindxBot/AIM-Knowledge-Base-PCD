@@ -22,7 +22,7 @@ import { SourceDeletionStatus, useSourceDeletion } from "./source-deletion";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export function SourceCard({
-  source,
+  source: currentSource,
   onChanged,
   selected,
   onSelectedChange,
@@ -36,9 +36,12 @@ export function SourceCard({
   const knowledgeT = useTranslations("Knowledge");
   const locale = useLocale();
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [deletionSnapshot, setDeletionSnapshot] = React.useState<Source | null>(null);
   const [togglingHidden, setTogglingHidden] = React.useState(false);
   const { capabilities, timezone } = useApp();
-  const deletion = useSourceDeletion(source, onChanged);
+  const deletion = useSourceDeletion(currentSource, onChanged);
+  // Cleanup can remove model metadata and change the timestamp while the card is still visible.
+  const source = deletion.active && deletionSnapshot?.id === currentSource.id ? deletionSnapshot : currentSource;
   const isHidden = Boolean(source.hidden);
 
   async function toggleHidden() {
@@ -82,7 +85,7 @@ export function SourceCard({
 
       <div className="pointer-events-none relative z-10 flex h-full min-w-0 flex-col">
         <div className={cn(
-          "flex min-w-0 items-start justify-between gap-2 pr-28",
+          "flex min-w-0 items-start justify-between gap-2 pr-32",
           onSelectedChange && "pl-7",
         )}>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -105,7 +108,6 @@ export function SourceCard({
           sourceId={source.id}
           className="pointer-events-auto mb-3"
         />
-        <SourceDeletionStatus deletion={deletion} />
         <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-3 text-xs tabular-nums text-muted-foreground">
           <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
             <FileText className="size-3.5 shrink-0" />
@@ -125,7 +127,11 @@ export function SourceCard({
         </div>
       </div>
 
-      <div className="absolute right-5 top-5 z-20 flex items-center gap-1 opacity-0 transition-opacity group-hover/source:opacity-100 group-focus-within/source:opacity-100">
+      <div className={cn(
+        "absolute right-5 top-5 z-20 flex items-center gap-1",
+        !deletion.active && "opacity-0 transition-opacity group-hover/source:opacity-100 group-focus-within/source:opacity-100",
+      )}>
+        <SourceDeletionStatus deletion={deletion} />
         {!deletion.active && <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -175,7 +181,10 @@ export function SourceCard({
         title={t("delete")}
         description={t("deleteDescription", { name: source.name })}
         confirmLabel={t("delete")}
-        onConfirm={deletion.submit}
+        onConfirm={() => {
+          setDeletionSnapshot(source);
+          return deletion.submit();
+        }}
       />
     </div>
   );

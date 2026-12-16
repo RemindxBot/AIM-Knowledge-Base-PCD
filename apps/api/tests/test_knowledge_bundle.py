@@ -1207,6 +1207,136 @@ def test_restore_filename_bounds_manifest_supplied_names():
 
 
 @pytest.mark.asyncio
+async def test_bundle_resume_is_private_and_exclusive_and_supports_start_over(bundle_sessions, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from sag_api.api.v1.knowledge_bundle import get_transfer
+    from sag_api.core.errors import ConflictError, NotFoundError
+    from sag_api.db.models import OctxTransfer
+    from sag_api.enums import OctxImportAction, OctxTransferDirection, OctxTransferStatus
+    from sag_api.octx.decision_token import DecisionTokenClaims, issue_decision_token
+    from sag_api.services import knowledge_bundle_import as service
+
+    monkeypatch.setattr(service.settings, "secret_key", "test-secret-0123456789abcdef0123456789")
+    profile = service.restore_profile(service.settings)
+    digest = "a" * 64
+    base = {"transfer_kind": "knowledge_bundle", "requested_by_user_id": "owner"}
+    previous = OctxTransfer(
+        direction=OctxTransferDirection.IMPORT, upload_sha256=digest, status=OctxTransferStatus.FAILED,
+        selected_action=OctxImportAction.NEW,
+        checkpoint={
+            **base, "restore_profile": profile, "restore_targets": [{"source_config_id": "saved-partition"}],
+            "restore_state": {"0": {"restoring_structure": {"completed": 1}}},
+            "progress_detail": {"phase": "restoring_structure"},
+        },
+    )
+    async with bundle_sessions() as session:
+        session.add(previous)
+        await session.commit()
+        with pytest.raises(NotFoundError):
+            await get_transfer(previous.id, SimpleNamespace(id="other"), session)
+
+        uploads = []
+        for _ in range(2):
+            current = OctxTransfer(
+                direction=OctxTransferDirection.IMPORT, upload_sha256=digest,
+                status=OctxTransferStatus.DECISION_REQUIRED,
+                checkpoint={
+                    **base, "bundle_metadata": {"sources": [{"id": "original", "documents": []}]},
+                    "resume_candidate_id": previous.id, "progress_detail": {"resume": service.resume_offer(previous)},
+                },
+            )
+            session.add(current)
+            await session.commit()
+            token = issue_decision_token(
+                DecisionTokenClaims(
+                    current.id, digest, {}, service.BUNDLE_VERSION, datetime.now(UTC) + timedelta(minutes=5),
+                ),
+                secret=service.settings.secret_key,
+            )
+            uploads.append((current.id, token))
+
+        assert await service.resume_candidate(session, current, {}, {}, profile) is previous
+        assert await service.resume_candidate(session, current, {}, {}, "changed") is None
+        for owner, sha in (("other", digest), ("owner", "b" * 64)):
+            probe = OctxTransfer(upload_sha256=sha, checkpoint={**base, "requested_by_user_id": owner})
+            assert await service.resume_candidate(session, probe, {}, {}, profile) is None
+
+        async def decide(index, **kwargs):
+            transfer_id, token = uploads[index]
+            return await service.submit_import_decision(
+                session, transfer_id, action="new", decision_token=token, job_queue=Queue(), **kwargs,
+            )
+
+        with pytest.raises(NotFoundError):
+            await decide(0, requested_by_user_id="other")
+        accepted = await decide(0, requested_by_user_id="owner")
+        assert accepted.checkpoint["restore_targets"][0]["source_config_id"] == "saved-partition"
+        with pytest.raises(ConflictError):
+            await decide(1, requested_by_user_id="owner")
+        await session.rollback()
+        fresh = await decide(1, requested_by_user_id="owner", resume=False)
+        assert fresh.checkpoint["restore_targets"][0]["source_config_id"] != "saved-partition"
+        assert fresh.checkpoint["restore_state"] == {}
+
+
+async def _retry_bundle_after_expired_staging(session, transfer, storage, runner, engine, artifact, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from sag_api.db.models import Source
+    from sag_api.enums import OctxTransferStatus
+    from sag_api.jobs.octx_tasks import _record_transfer_error
+    from sag_api.schemas.knowledge_bundle import KnowledgeBundleTransferOut
+    from sag_api.services import knowledge_bundle_import as service
+    from sag_api.services.octx_gc_service import gc_expired_transfers
+    from sag_api.services.octx_recovery_service import recover_octx_state
+
+    async def interrupt(*_args, **_kwargs):
+        raise RuntimeError("interrupted before activation")
+
+    previous_id = transfer.id
+    targets = transfer.checkpoint["restore_targets"]
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "smoke_test_installation", interrupt)
+        with pytest.raises(RuntimeError, match="interrupted") as interruption:
+            await service.execute_import(session, transfer, storage=storage, engine_manager=engine)
+    await _record_transfer_error(
+        session, previous_id, interruption.value, retry_status=OctxTransferStatus.QUEUED, exhausted=True,
+    )
+    await session.refresh(transfer)
+    assert transfer.status is OctxTransferStatus.FAILED
+    assert await session.get(Source, targets[0]["target_source_id"]) is None
+    assert KnowledgeBundleTransferOut.from_transfer(transfer).progress_detail["can_resume"]
+    transfer.expires_at = datetime.now(UTC) - timedelta(days=4)
+    await session.commit()
+    await recover_octx_state(session)
+    await gc_expired_transfers(session, storage=storage)
+    await session.refresh(transfer)
+    assert transfer.staging_key is None
+    assert not storage.staging_dir(previous_id).exists()
+
+    retry = await service.create_import_transfer(
+        session, UploadFile(filename="renamed.zip", file=BytesIO(artifact)), storage=storage, job_queue=Queue(),
+    )
+    await service.preflight_import(session, retry, storage=storage, runner=runner)
+    offer = KnowledgeBundleTransferOut.from_transfer(retry).progress_detail["resume"]
+    assert offer["phase"] == "restoring_vectors"
+    assert offer["completed_records"] == offer["total_records"] == 4
+    assert offer["completed_segments"] == offer["total_segments"] == 1
+    assert "cursor" not in offer and "key" not in offer
+    await service.submit_import_decision(
+        session, retry.id, action="new", decision_token=retry.checkpoint["decision_token"], job_queue=Queue(),
+    )
+    assert retry.checkpoint["restore_targets"] == targets
+    assert retry.checkpoint["resumed_from"] == previous_id
+    await session.refresh(transfer)
+    assert transfer.checkpoint["resumed_by"] == retry.id
+    assert not KnowledgeBundleTransferOut.from_transfer(transfer).progress_detail["can_resume"]
+    return retry
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "vector_scenario",
     ["compatible", "disabled", "missing_identity"],
@@ -1270,6 +1400,9 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
         async def upsert(self, collection, records):
             self.records.setdefault(collection, []).extend(records)
             return BulkResult(succeeded_ids=tuple(record.id for record in records))
+
+        async def get_many(self, collection, ids):
+            return [row for row in self.records.get(collection, []) if row.id in ids]
 
         async def publish(self, _collections):
             return None
@@ -1486,6 +1619,13 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
                 decision_token=transfer.checkpoint["decision_token"],
                 job_queue=Queue(),
             )
+            if vector_scenario == "compatible":
+                transfer = await _retry_bundle_after_expired_staging(
+                    session, transfer, storage, runner, RealEngine(), artifact, monkeypatch,
+                )
+                # One collection was lost while offline. Only this collection needs to be written again.
+                del restored_vectors.records["entity_vectors"]
+                await session.refresh(source)
             await import_service.execute_import(
                 session,
                 transfer,
@@ -1521,6 +1661,7 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
             }
             if vector_scenario == "compatible":
                 assert embedding.calls == []
+                assert all(len(records) == 1 for records in restored_vectors.records.values())
                 expected_vector_mode = "reused"
             else:
                 assert len(embedding.calls) == len(ROLE_TARGETS)

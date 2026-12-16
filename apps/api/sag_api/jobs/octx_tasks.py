@@ -156,6 +156,7 @@ async def _import_knowledge_bundle(session: AsyncSession, job: Job, transfer: Oc
     from sag_api.services.knowledge_bundle_export import default_knowledge_bundle_storage
     from sag_api.services.knowledge_bundle_import import execute_import
 
+    transfer_id, job_id, attempt = transfer.id, job.id, max(1, job.attempts)
     target_ids = [str(item["target_source_id"]) for item in (transfer.checkpoint or {}).get("restore_targets") or []]
     try:
         async with acquire_transfer_operation_lease(
@@ -169,17 +170,18 @@ async def _import_knowledge_bundle(session: AsyncSession, job: Job, transfer: Oc
                 transfer,
                 storage=default_knowledge_bundle_storage(),
                 engine_manager=engine_manager,
-                attempt=max(1, job.attempts),
+                attempt=attempt,
             )
     except Exception as error:
         await _record_transfer_error(
             session,
-            transfer.id,
+            transfer_id,
             error,
             retry_status=OctxTransferStatus.QUEUED,
-            job_id=job.id,
+            job_id=job_id,
+            exhausted=attempt >= settings.job_max_attempts,
         )
-        log.exception("knowledge bundle import failed transfer=%s job=%s", transfer.id, job.id)
+        log.exception("knowledge bundle import failed transfer=%s job=%s", transfer_id, job_id)
         raise
     job.progress = 1.0
 

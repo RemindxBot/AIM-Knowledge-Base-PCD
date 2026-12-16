@@ -1187,6 +1187,31 @@ def test_vector_arrow_conversion_reuses_float_lists_without_flattening_them() ->
     assert normalized.to_pylist() == variable.to_pylist()
 
 
+def test_arrow_reuse_selects_sparse_rows_from_multiple_batches(tmp_path: Path) -> None:
+    import sqlite3
+
+    import pyarrow as pa
+    import pyarrow.ipc as ipc
+
+    plan = tmp_path / "plan.sqlite3"
+    payload = tmp_path / "vectors.arrow"
+    schema = pa.schema([("vector", pa.list_(pa.float32(), 2))])
+    with ipc.new_file(str(payload), schema) as writer:
+        for first in (0, 3):
+            vectors = [[i, -i] for i in range(first, first + 3)]
+            writer.write_batch(pa.record_batch([pa.array(vectors, type=schema.field(0).type)], schema=schema))
+
+    with ArrowVectorReuseReader(plan) as reader:
+        with sqlite3.connect(plan) as db:
+            db.execute("INSERT INTO vector_reuse_sources VALUES ('role', 'test', ?, 2)", (str(payload),))
+            db.executemany(
+                "INSERT INTO vector_reuse_locations VALUES ('role', ?, ?, ?, 'hash')",
+                [(str(i), i // 3, i % 3) for i in range(6)],
+            )
+        selected = reader.get_many("role", ["5", "missing", "1", "3"])
+    assert selected == {"1": [1.0, -1.0], "3": [3.0, -3.0], "5": [5.0, -5.0]}
+
+
 def test_reused_vector_batch_size_stays_inside_memory_budget() -> None:
     from sag_api.sag.octx_vector_rebuilder import _effective_reuse_batch_size
 
