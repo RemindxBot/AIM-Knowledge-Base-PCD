@@ -824,6 +824,18 @@ export interface UniverseTimelineSlice {
   as_of: string;
 }
 
+export interface VectorTableProgress {
+  kind: "entities" | "events" | "associations" | "chunks" | "other";
+  status: "pending" | "deleted" | "skipped";
+  deleted_rows: number | null;
+  elapsed_ms: number | null;
+}
+
+export interface SourceDeletionProgress {
+  partition: number;
+  partitions: { tables: VectorTableProgress[]; completed: boolean }[];
+}
+
 export interface BackgroundJob {
   id: string;
   type: string;
@@ -832,6 +844,7 @@ export interface BackgroundJob {
   document_id: string | null;
   progress: number;
   stage?: string | null;
+  deletion_progress?: SourceDeletionProgress | null;
   attempts: number;
   error: string | null;
   created_at: string;

@@ -1,18 +1,34 @@
 "use client";
 
 import * as React from "react";
-import { useTranslations } from "next-intl";
+import { Check, ChevronDown, Loader2, Play } from "lucide-react";
+import { useNow, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { api, ApiError } from "@/lib/api";
-import type { BackgroundJob, Source } from "@/lib/types";
+import type { BackgroundJob, Source, SourceDeletionProgress, VectorTableProgress } from "@/lib/types";
 import { isSourceDeleting } from "@/lib/source-activity";
+import { cn } from "@/lib/utils";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { DeleteStageList, isDeleteStage, type DeleteStage } from "./delete-stage-list";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { isDeleteStage } from "./delete-stage-list";
 
-function clampPercent(progress: number | undefined): number {
-  return Math.min(100, Math.max(0, Math.round((progress ?? 0) * 100)));
+function tableSummary(tables: VectorTableProgress[]) {
+  const deleted = tables.filter((table) => table.status === "deleted");
+  if (!deleted.length || deleted.some((table) => table.deleted_rows == null || table.elapsed_ms == null)) {
+    return null;
+  }
+  return {
+    count: deleted.reduce((total, table) => total + (table.deleted_rows ?? 0), 0),
+    ms: deleted.reduce((total, table) => total + (table.elapsed_ms ?? 0), 0),
+  };
+}
+
+function confirmedTables(progress?: SourceDeletionProgress | null) {
+  return progress?.partitions.reduce(
+    (total, part) => total + part.tables.filter((table) => table.status !== "pending").length, 0,
+  ) ?? 0;
 }
 
 export function useSourceDeletion(source: Source, onChanged?: () => void) {
@@ -29,7 +45,11 @@ export function useSourceDeletion(source: Source, onChanged?: () => void) {
         current
         && current.id === incoming.id
         && current.status === incoming.status
-        && current.progress > incoming.progress
+        && current.attempts === incoming.attempts
+        && (current.progress > incoming.progress || (
+          current.progress === incoming.progress
+          && confirmedTables(current.deletion_progress) > confirmedTables(incoming.deletion_progress)
+        ))
       ) {
         return current;
       }
@@ -42,7 +62,8 @@ export function useSourceDeletion(source: Source, onChanged?: () => void) {
     if (job.status === "succeeded") {
       if (completed.current !== job.id) {
         completed.current = job.id;
-        toast.success(t("deleted"));
+        const summary = tableSummary(job.deletion_progress?.partitions.flatMap((part) => part.tables) ?? []);
+        toast.success(t("deleted"), summary ? { description: t("deleteDetails.summary", summary) } : undefined);
         onChanged?.();
       }
       return;
@@ -85,39 +106,155 @@ export function useSourceDeletion(source: Source, onChanged?: () => void) {
   const active = isSourceDeleting(source) || job !== null;
   const paused = job?.status === "paused";
   const failed = job ? job.status === "failed" : source.status === "delete_failed";
-  const progress = clampPercent(job?.progress);
-  const stage: DeleteStage | null = isDeleteStage(job?.stage) ? job.stage : null;
-  const running = active && !paused && !failed && job?.status !== "succeeded";
+  const stage = isDeleteStage(job?.stage) ? job.stage : null;
+  const progress = job?.deletion_progress;
+  const partition = progress?.partitions[progress.partition - 1];
+  const tables = partition?.tables ?? [];
+  const done = tables.filter((table) => table.status !== "pending").length;
+  const hasDetails = tables.length > 0 || (progress?.partitions.length ?? 0) > 1;
+  function statusLabel() {
+    if (job?.status === "succeeded") return t("deleted");
+    if (paused) return hasDetails ? t("deleteDetails.paused") : t("deletePaused");
+    if (failed) return hasDetails ? t("deleteDetails.failed") : t("deleteFailed");
+    if (job?.status !== "running" || !hasDetails) return t("deleting");
+    if (stage === "files" || stage === "image_vectors") return t(`deleteDetails.${stage}`);
+    if (stage !== "engine_data" || !tables.length) return t("deleting");
+    if (partition?.completed) return t("deleteDetails.finishing");
+    if (done === tables.length) return t("deleteDetails.graph");
+    return t("deleteDetails.vectors", { done, total: tables.length });
+  }
   return {
     active,
     busy,
     submit,
-    job,
+    failed,
+    running: job?.status === "queued" || job?.status === "running",
+    detail: job?.error ?? (stage ? t(`deleteStages.${stage}`) : undefined),
+    startedAt: job?.status === "running" ? job.started_at : null,
+    hasDetails,
     progress,
-    stage,
-    running,
+    tables,
+    done,
     canContinue: paused || failed || (active && !job),
-    label: job?.status === "succeeded" ? t("deleted")
-      : paused ? t("deletePaused") : failed ? t("deleteFailed") : t("deleting"),
+    label: statusLabel(),
   };
 }
 
-export function SourceDeletionStatus({ deletion }: { deletion: ReturnType<typeof useSourceDeletion> }) {
+type Deletion = ReturnType<typeof useSourceDeletion>;
+
+function DeletionElapsed({ startedAt }: { startedAt: string }) {
+  const t = useTranslations("SourceCard");
+  const now = useNow({ updateInterval: 1000 });
+  const seconds = Math.floor((now.getTime() - Date.parse(startedAt)) / 1000);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  return <span className="text-muted-foreground tabular-nums">{t("deleteDetails.elapsed", { seconds })}</span>;
+}
+
+function DeletionDetails({ deletion }: { deletion: Deletion }) {
+  const t = useTranslations("SourceCard");
+  const { tables, done, progress } = deletion;
+  const summary = tableSummary(tables);
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Tooltip open={open} onOpenChange={setOpen} delayDuration={120}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={t("deleteProgress")}
+          className={cn(
+            badgeVariants({ variant: deletion.failed ? "destructive" : "secondary" }),
+            "shrink-0 gap-1 whitespace-nowrap px-1.5 tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+          )}
+          onClick={(event) => {
+            event.preventDefault();
+            setOpen(true);
+          }}
+        >
+          {deletion.running && <Loader2 aria-hidden className="motion-safe:animate-spin" />}
+          <span role="status">{deletion.label}</span>
+          <ChevronDown aria-hidden />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent
+        side="bottom" align="end" collisionPadding={12} sideOffset={8}
+        className="w-80 max-w-[calc(100vw-24px)] space-y-3 whitespace-normal rounded-xl border bg-popover p-4 text-popover-foreground shadow-lift"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">{progress && progress.partitions.length > 1
+            ? t("deleteDetails.partition", { current: progress.partition, total: progress.partitions.length })
+            : t("deleteProgress")}</span>
+          {deletion.startedAt && <DeletionElapsed startedAt={deletion.startedAt} />}
+        </div>
+        {(deletion.canContinue || !tables.length) && deletion.detail && (
+          <div className="break-words text-muted-foreground">{deletion.detail}</div>
+        )}
+        {tables.length > 0 && <>
+          <div className="flex items-center justify-between gap-2 tabular-nums">
+            <span className="font-medium">{t("deleteDetails.tables", { done, total: tables.length })}</span>
+            {summary && <span className="text-muted-foreground">
+              {t("deleteDetails.rows", { count: summary.count })} · {t("deleteDetails.duration", { ms: summary.ms })}
+            </span>}
+          </div>
+          <div className="grid grid-cols-2 gap-2 tabular-nums">
+            {tables.map((table, index) => (
+              <div key={index} className="space-y-1 rounded-md bg-muted/60 px-2.5 py-2">
+                <div className="flex items-center justify-between gap-1 text-muted-foreground">
+                  {t(`deleteDetails.${table.kind}`)}
+                  {table.status === "deleted" && <Check aria-hidden className="size-3.5 shrink-0 text-success" />}
+                </div>
+                {table.status === "deleted" ? (
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+                    <span className="font-medium">{table.deleted_rows == null
+                      ? t("deleteDetails.confirmed") : t("deleteDetails.rows", { count: table.deleted_rows })}</span>
+                    {table.elapsed_ms != null && <span className="text-[11px] text-muted-foreground">
+                      {t("deleteDetails.duration", { ms: table.elapsed_ms })}
+                    </span>}
+                  </div>
+                ) : <span className="block text-muted-foreground">{t(`deleteDetails.${table.status}`)}</span>}
+              </div>
+            ))}
+          </div>
+        </>}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function SourceDeletionStatus({ deletion }: { deletion: Deletion }) {
   const t = useTranslations("SourceCard");
   if (!deletion.active) return null;
+  const status = deletion.hasDetails
+    ? <DeletionDetails deletion={deletion} />
+    : deletion.canContinue ? (
+      <span role="status" title={deletion.detail} className={deletion.failed ? "text-destructive" : undefined}>
+        {deletion.label}
+      </span>
+    ) : (
+      <Badge role="status" aria-label={t("deleteProgress")} title={deletion.detail} className="shrink-0 whitespace-nowrap">
+        {deletion.running && <Loader2 aria-hidden className="motion-safe:animate-spin" />}
+        {deletion.label}
+      </Badge>
+    );
+  if (!deletion.canContinue) return status;
   return (
-    <div role="status" className="pointer-events-auto relative z-20 flex w-full max-w-xs flex-col gap-1.5 text-xs text-muted-foreground">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span title={deletion.job?.error ?? undefined}>{deletion.label}</span>
-        {deletion.canContinue && (
-          <Button variant="outline" size="sm" disabled={deletion.busy} onClick={() => void deletion.submit()}>
-            {deletion.busy && <Spinner />}{t("continueDelete")}
+    <div className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+      {status}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-6"
+            aria-label={t("continueDelete")}
+            disabled={deletion.busy}
+            onClick={() => void deletion.submit()}
+          >
+            {deletion.busy ? <Loader2 aria-hidden className="motion-safe:animate-spin" /> : <Play aria-hidden />}
           </Button>
-        )}
-      </div>
-      {deletion.running && (
-        <DeleteStageList stage={deletion.stage} namespace="SourceCard" compact />
-      )}
+        </TooltipTrigger>
+        <TooltipContent>{t("continueDelete")}</TooltipContent>
+      </Tooltip>
     </div>
   );
 }

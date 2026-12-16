@@ -12,6 +12,7 @@ import os
 import re
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
+from copy import deepcopy
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -1057,6 +1058,7 @@ async def _delete_source_task_unlocked(
     from sag_api.core.config import settings
     from sag_api.enums import OctxTransferStatus
     from sag_api.sag.image_vectors import delete_by_source
+    from sag_api.sag.lancedb_delete import VectorTableResult
     from sag_api.services.deletion_cleanup import (
         octx_document_workspace_dir,
         octx_source_workspace_dir,
@@ -1069,8 +1071,31 @@ async def _delete_source_task_unlocked(
 
     async def set_delete_progress(progress: float, stage: str) -> None:
         job.progress = max(float(job.progress or 0.0), progress)
-        job.payload = {**(job.payload or {}), "delete_stage": stage}
+        job.payload = {**job.payload, "delete_stage": stage, "delete_progress": deepcopy(summary)}
         await session.commit()
+
+    async def record_vector_table(kinds: tuple[str, ...], result: VectorTableResult | None) -> None:
+        partition = partitions[summary["partition"] - 1]
+        tables = partition["tables"]
+        if result is None:
+            if tuple(table["kind"] for table in tables) != kinds:
+                partition["tables"] = [{"kind": kind, "status": "pending"} for kind in kinds]
+                await set_delete_progress(0.2, "engine_data")
+            return
+        table = tables[result.position]
+        if result.elapsed_ms is None:
+            if table["status"] == "pending":
+                table["status"] = "skipped"
+        else:
+            # A replay can acknowledge zero rows after an earlier successful delete.
+            rows = result.deleted_rows
+            if table["status"] == "deleted":
+                previous = table["deleted_rows"]
+                rows = previous + rows if previous is not None and rows is not None else None
+            table.update(
+                status="deleted", deleted_rows=rows, elapsed_ms=table.get("elapsed_ms", 0) + result.elapsed_ms,
+            )
+        await set_delete_progress(0.2, "engine_data")
 
     payload = dict(job.payload or {})
     source_id = str(payload.get("target_source_id") or "")
@@ -1122,16 +1147,26 @@ async def _delete_source_task_unlocked(
     job.progress = max(float(job.progress or 0.0), 0.1)
     await session.commit()
 
-    await set_delete_progress(0.2, "engine_data")
-    range_items = list(bound.items())
-    for idx, (range_id, serialized) in enumerate(range_items, start=1):
+    # Rebind by ID on retry. A drained transfer can add another range and JSON
+    # object iteration order is not stable across database backends.
+    previous = {item["range_id"]: item for item in (payload.get("delete_progress") or {}).get("partitions", [])}
+    partitions = [
+        deepcopy(previous.get(key, {"range_id": key, "tables": [], "completed": False})) for key in bound
+    ]
+    summary = {"partition": 1, "partitions": partitions}
+    for idx, (range_id, serialized) in enumerate(bound.items(), start=1):
         request = DeleteDataSourceRequest.model_validate(serialized)
         if request.data_source_id != range_id:
             raise ConflictError("信源删除请求与目标不匹配")
+        summary["partition"] = idx
+        await set_delete_progress(0.2, "engine_data")
         runtime_source = source if source is not None and range_id == source.sag_source_config_id else None
-        result = await engine_manager.delete_data(request, source=runtime_source)
+        result = await engine_manager.delete_data(
+            request, source=runtime_source, on_vector_progress=record_vector_table,
+        )
         _require_delete_completion(request, result)
-        step_progress = 0.2 + 0.35 * (idx / max(1, len(range_items)))
+        partitions[idx - 1]["completed"] = True
+        step_progress = 0.2 + 0.35 * (idx / len(bound))
         await set_delete_progress(round(step_progress, 3), "engine_data")
     for range_id in bound:
         await engine_manager.release(range_id)

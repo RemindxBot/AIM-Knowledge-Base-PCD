@@ -264,7 +264,7 @@ export function SourceRow({
           className="bg-background"
         />
       </div>}
-      <div className="pointer-events-none relative z-10 grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
+      <div className={cn(styles.rowIcon, "pointer-events-none relative z-10 size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground")}>
         <Layers className="size-4" />
       </div>
       <div className="pointer-events-none relative z-10 min-w-0 flex-1">
@@ -284,9 +284,9 @@ export function SourceRow({
       </div>
       <SourceIdCopy
         sourceId={source.id}
-        className="pointer-events-auto relative z-20 w-48 min-w-28 shrink sm:w-56"
+        className={cn(styles.rowId, "pointer-events-auto relative z-20")}
       />
-      <div className="pointer-events-none relative z-10 hidden shrink-0 items-center gap-4 text-xs tabular-nums text-muted-foreground sm:flex">
+      <div className={cn(styles.rowStats, "pointer-events-none relative z-10 shrink-0 items-center gap-4 text-xs tabular-nums text-muted-foreground")}>
         <span>{t("documentsCount", { count: source.document_count })}</span>
         <span>{t("chunksCount", { count: source.chunk_count })}</span>
         <span>{t("eventsCount", { count: source.event_count })}</span>
