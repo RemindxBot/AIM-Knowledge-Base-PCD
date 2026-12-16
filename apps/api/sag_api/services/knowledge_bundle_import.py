@@ -340,14 +340,28 @@ async def _analyze_conflicts(
     return conflicts, targets, revisions
 
 
+def require_import_owner(transfer: OctxTransfer, user_id: str) -> None:
+    """An old decision token proves neither who uploaded a ZIP nor who may resume it."""
+    owner = (transfer.checkpoint or {}).get("requested_by_user_id")
+    if not owner and transfer.status is OctxTransferStatus.DECISION_REQUIRED:
+        raise ConflictError(
+            "This import has no recorded uploader. Upload the ZIP again.",
+            code="knowledge_bundle_reupload_required",
+        )
+    if not owner or owner != user_id:
+        raise NotFoundError("knowledge bundle import transfer not found")
+
+
 async def create_import_transfer(
     session: AsyncSession,
     upload: UploadFile,
     *,
     storage: KnowledgeBundleStorage,
     job_queue: JobQueue,
-    requested_by_user_id: str | None = None,
+    requested_by_user_id: str,
 ) -> OctxTransfer:
+    if not requested_by_user_id:
+        raise ValidationError("knowledge bundle import requires an uploader")
     if not str(upload.filename or "").casefold().endswith(".zip"):
         raise ValidationError("knowledge bundle import requires a .zip file")
     transfer = OctxTransfer(
@@ -356,7 +370,7 @@ async def create_import_transfer(
         progress=0.0,
         checkpoint={
             "transfer_kind": "knowledge_bundle",
-            **({"requested_by_user_id": requested_by_user_id} if requested_by_user_id else {}),
+            "requested_by_user_id": requested_by_user_id,
         },
         expires_at=datetime.now(UTC) + timedelta(hours=settings.octx_transfer_ttl_hours),
     )
@@ -496,18 +510,18 @@ async def submit_import_decision(
     action: str,
     decision_token: str,
     job_queue: JobQueue,
+    requested_by_user_id: str,
     reset_vectors: bool = False,
     resume: bool = True,
-    requested_by_user_id: str | None = None,
 ) -> OctxTransfer:
     transfer = await session.scalar(select(OctxTransfer).where(OctxTransfer.id == transfer_id).with_for_update())
     if (
         transfer is None
         or not is_knowledge_bundle_transfer(transfer)
         or transfer.direction is not OctxTransferDirection.IMPORT
-        or (requested_by_user_id and (transfer.checkpoint or {}).get("requested_by_user_id") != requested_by_user_id)
     ):
         raise NotFoundError("knowledge bundle import transfer not found")
+    require_import_owner(transfer, requested_by_user_id)
     if transfer.status is not OctxTransferStatus.DECISION_REQUIRED:
         raise ConflictError("knowledge bundle import no longer accepts a decision")
     try:

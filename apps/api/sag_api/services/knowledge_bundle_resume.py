@@ -39,9 +39,9 @@ async def resume_candidate(
     profile: str,
 ) -> OctxTransfer | None:
     """Only the latest confirmed attempt for this owner and byte-identical ZIP may be continued."""
-    if not transfer.upload_sha256:
-        return None
     owner = (transfer.checkpoint or {}).get("requested_by_user_id")
+    if not owner or not transfer.upload_sha256:
+        return None
     previous = await session.scalar(
         select(OctxTransfer).where(
             OctxTransfer.id != transfer.id,

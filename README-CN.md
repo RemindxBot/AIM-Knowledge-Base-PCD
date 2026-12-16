@@ -160,6 +160,8 @@ Docker Compose 或 `.env` 中的 `SAG_LLM_*` 用于提供首次启动时的模�
 
 后端重启后会自动恢复还有重试次数的导入任务。如果任务已失败，请用同一账号重新上传原 ZIP，选择上次的导入方式和向量设置，确认**继续导入**。取消勾选可从头导入。服务器默认在上传 24 小时后清理已结束任务的暂存文件，停机时间也计入。重新上传可重建临时计划，继续使用仍然有效的图谱和向量进度。
 
+如果待确认的旧任务未记录上传账号，系统会提示重新上传 ZIP。新任务会从头导入，旧任务的进度不会转移到当前账号。
+
 PDF 在 MinerU 配置完整时优先使用 MinerU；未配置或解析失败时自动回退本地 MarkItDown。其他 Office 和文本格式默认使用 MarkItDown。
 
 也可以在设置页把解析方式切换为 **AnyDoc**（或设置 `SAG_DOCUMENT_PARSER=anydoc`）：docx/pptx/epub/pdf/csv 在本机由 [AnyDoc](https://github.com/firecrawl/anydoc) 转换，文件不上传、不调用托管 OCR；xls/xlsx 沿用本机 MarkItDown 转换，以保留引擎的 Excel 记录组和检索切片，并记录实际解析器。仅 AnyDoc 明确不支持的文件回退 MarkItDown，其他转换错误直接报告失败。CSV 先按 SAG 的编码识别规范成 UTF-8 再交给 AnyDoc，避免非 UTF-8 中文出现乱码。扫描版或图文混排 PDF 会被整体提示需要 OCR（保留页码），此时请用已配置的 MinerU 重新处理；该路径不缓存部分文本。`auto` 默认规则保持不变。

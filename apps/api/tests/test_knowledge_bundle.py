@@ -52,6 +52,25 @@ def _exchange_id() -> str:
     return value[:14] + "7" + value[15:]
 
 
+def _bundle_client(monkeypatch, session, storage, *, user_id="owner", engine=None):
+    from types import SimpleNamespace
+
+    import httpx
+
+    from sag_api.api.v1 import knowledge_bundle as routes
+    from sag_api.core.db import get_session
+    from sag_api.core.deps import get_current_user, get_current_user_or_connector, get_engine_manager, get_job_queue
+    from sag_api.main import app
+
+    monkeypatch.setattr(routes, "default_knowledge_bundle_storage", lambda: storage)
+    monkeypatch.setitem(app.dependency_overrides, get_session, lambda: session)
+    monkeypatch.setitem(app.dependency_overrides, get_job_queue, Queue)
+    monkeypatch.setitem(app.dependency_overrides, get_engine_manager, lambda: engine)
+    for dependency in (get_current_user, get_current_user_or_connector):
+        monkeypatch.setitem(app.dependency_overrides, dependency, lambda: SimpleNamespace(id=user_id))
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
 async def _source_with_documents(session, tmp_path: Path):
     from sag_api.db.base import new_id
     from sag_api.db.models import Document, Job, Source
@@ -836,6 +855,7 @@ async def test_import_validates_conflicts_and_restores_new_source(bundle_session
             upload,
             storage=storage,
             job_queue=queue,
+            requested_by_user_id="owner",
         )
         assert transfer.status is OctxTransferStatus.VALIDATING
         extraction_destinations = []
@@ -869,6 +889,7 @@ async def test_import_validates_conflicts_and_restores_new_source(bundle_session
             decision_token=token,
             reset_vectors=True,
             job_queue=queue,
+            requested_by_user_id="owner",
         )
         assert transfer.status is OctxTransferStatus.QUEUED
         assert transfer.target_source_id is None
@@ -1281,31 +1302,131 @@ async def test_bundle_resume_is_private_and_exclusive_and_supports_start_over(bu
         assert fresh.checkpoint["restore_state"] == {}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner,expected", [(None, 409), ("another-user", 404)])
+async def test_bundle_decision_requires_the_recorded_uploader(bundle_sessions, monkeypatch, owner, expected):
+    from sag_api.db.models import OctxTransfer
+    from sag_api.enums import OctxTransferDirection, OctxTransferStatus
+
+    checkpoint = {"transfer_kind": "knowledge_bundle", "decision_token": "private-token"}
+    if owner:
+        checkpoint["requested_by_user_id"] = owner
+    async with bundle_sessions() as session, _bundle_client(monkeypatch, session, None) as client:
+        pending = OctxTransfer(
+            direction=OctxTransferDirection.IMPORT, status=OctxTransferStatus.DECISION_REQUIRED,
+            checkpoint=checkpoint,
+        )
+        session.add(pending)
+        await session.commit()
+        body = {"action": "new", "decision_token": "private-token"}
+
+        def assert_denied(response):
+            assert response.status_code == expected
+            assert "private-token" not in response.text
+            if not owner:
+                assert response.json()["error"]["code"] == "knowledge_bundle_reupload_required"
+
+        assert_denied(await client.get(f"/api/v1/knowledge-bundle/transfers/{pending.id}"))
+        assert_denied(await client.post(f"/api/v1/knowledge-bundle/imports/{pending.id}/decision", json=body))
+        assert_denied(await client.get(f"/api/v1/octx/transfers/{pending.id}"))
+        assert_denied(await client.delete(f"/api/v1/octx/transfers/{pending.id}"))
+        assert (await client.post(f"/api/v1/octx/imports/{pending.id}/decision", json=body)).status_code == 404
+        await session.refresh(pending)
+        assert pending.status is OctxTransferStatus.DECISION_REQUIRED
+        assert not pending.cancellation_requested
+        if owner:
+            async with _bundle_client(monkeypatch, session, None, user_id=owner) as uploader:
+                cancelled = await uploader.delete(f"/api/v1/octx/transfers/{pending.id}")
+                assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+
+
+async def _check_restored_image(session, source, storage, engine, upload_dir, monkeypatch):
+    from sag_api.core.config import settings
+    from sag_api.db.models import Document, Job
+
+    monkeypatch.setattr(settings, "upload_dir", upload_dir)
+    doc = await session.scalar(select(Document).where(Document.source_id == source.id))
+    base = f"/api/v1/sources/{source.id}"
+    async with _bundle_client(monkeypatch, session, storage, engine=engine) as client:
+        parsed = await client.get(f"{base}/documents/{doc.id}/parsed")
+        assert parsed.status_code == 200
+        link = parsed.text.split("![page](", 1)[1].split(")", 1)[0]
+        assert link.startswith(f"{base}/assets/") and link.endswith(f"?publication={doc.sag_source_id}")
+        image = await client.get(link)
+        assert image.status_code == 200 and image.content == b"PNG"
+        assert (await client.get(link.partition("?")[0])).status_code == 404
+
+        # A sibling directory with an identically named sidecar is not this document's publication.
+        job = await session.scalar(select(Job).where(Job.document_id == doc.id))
+        cache = Path(job.payload["parsed_artifact"]["path"])
+        assert cache.parent == Path(doc.storage_path).parent / doc.id
+        sibling = cache.parent.parent / uuid.uuid4().hex / cache.name
+        other = sibling.with_suffix(".assets") / "images" / "page.png"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(b"unrelated")
+        job.payload = {**job.payload, "parsed_artifact": {"path": str(sibling)}}
+        await session.commit()
+        assert (await client.get(link)).status_code == 404
+
+
+async def _upload_and_confirm_bundle(
+    session, storage, runner, artifact, monkeypatch, *, user_id="owner", filename="upload.zip",
+):
+    from sag_api.db.models import OctxTransfer
+    from sag_api.services.knowledge_bundle_import import preflight_import
+
+    async with _bundle_client(monkeypatch, session, storage, user_id=user_id) as client:
+        response = await client.post(
+            "/api/v1/knowledge-bundle/imports", files={"file": (filename, artifact, "application/zip")},
+        )
+        assert response.status_code == 202
+        transfer = await session.get(OctxTransfer, response.json()["transfer_id"])
+        assert transfer.checkpoint["requested_by_user_id"] == user_id
+        await preflight_import(session, transfer, storage=storage, runner=runner)
+        pending = await client.get(f"/api/v1/knowledge-bundle/transfers/{transfer.id}")
+        assert pending.status_code == 200
+        accepted = await client.post(
+            f"/api/v1/knowledge-bundle/imports/{transfer.id}/decision",
+            json={"action": "new", "decision_token": pending.json()["decision_token"]},
+        )
+        assert accepted.status_code == 200 and accepted.json()["status"] == "queued"
+        await session.refresh(transfer)
+        return transfer, pending.json()["progress_detail"].get("resume")
+
+
 async def _retry_bundle_after_expired_staging(session, transfer, storage, runner, engine, artifact, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
-    from sag_api.db.models import Source
-    from sag_api.enums import OctxTransferStatus
-    from sag_api.jobs.octx_tasks import _record_transfer_error
+    from sag_api.core.errors import ServiceUnavailableError
+    from sag_api.db.models import Job, Source
+    from sag_api.enums import JobType, OctxTransferStatus
+    from sag_api.jobs import octx_tasks
     from sag_api.schemas.knowledge_bundle import KnowledgeBundleTransferOut
-    from sag_api.services import knowledge_bundle_import as service
+    from sag_api.services import knowledge_bundle_export
     from sag_api.services.octx_gc_service import gc_expired_transfers
     from sag_api.services.octx_recovery_service import recover_octx_state
 
-    async def interrupt(*_args, **_kwargs):
-        raise RuntimeError("interrupted before activation")
+    async def interrupt(_collections):
+        raise ServiceUnavailableError("vector publication interrupted")
 
     previous_id = transfer.id
     targets = transfer.checkpoint["restore_targets"]
+    job = await session.scalar(select(Job).where(
+        Job.type == JobType.OCTX_IMPORT, Job.payload["transfer_id"].as_string() == previous_id,
+    ))
+    vectors = await engine._vector_store(targets[0]["source_config_id"])
     with monkeypatch.context() as patch:
-        patch.setattr(service, "smoke_test_installation", interrupt)
-        with pytest.raises(RuntimeError, match="interrupted") as interruption:
-            await service.execute_import(session, transfer, storage=storage, engine_manager=engine)
-    await _record_transfer_error(
-        session, previous_id, interruption.value, retry_status=OctxTransferStatus.QUEUED, exhausted=True,
-    )
-    await session.refresh(transfer)
-    assert transfer.status is OctxTransferStatus.FAILED
+        patch.setattr(knowledge_bundle_export, "default_knowledge_bundle_storage", lambda: storage)
+        patch.setattr(octx_tasks.settings, "job_max_attempts", 2)
+        patch.setattr(vectors, "publish", interrupt)
+        for attempt, expected in enumerate((OctxTransferStatus.QUEUED, OctxTransferStatus.FAILED), start=1):
+            job.attempts = attempt
+            await session.commit()
+            with pytest.raises(ServiceUnavailableError, match="vector publication interrupted"):
+                await octx_tasks.import_octx(session, job, engine_manager=engine)
+            await session.refresh(job)
+            await session.refresh(transfer)
+            assert transfer.status is expected
     assert await session.get(Source, targets[0]["target_source_id"]) is None
     assert KnowledgeBundleTransferOut.from_transfer(transfer).progress_detail["can_resume"]
     transfer.expires_at = datetime.now(UTC) - timedelta(days=4)
@@ -1316,18 +1437,18 @@ async def _retry_bundle_after_expired_staging(session, transfer, storage, runner
     assert transfer.staging_key is None
     assert not storage.staging_dir(previous_id).exists()
 
-    retry = await service.create_import_transfer(
-        session, UploadFile(filename="renamed.zip", file=BytesIO(artifact)), storage=storage, job_queue=Queue(),
+    other, offer = await _upload_and_confirm_bundle(
+        session, storage, runner, artifact, monkeypatch, user_id="other",
     )
-    await service.preflight_import(session, retry, storage=storage, runner=runner)
-    offer = KnowledgeBundleTransferOut.from_transfer(retry).progress_detail["resume"]
+    assert offer is None and other.checkpoint["resumed_from"] is None
+    assert other.checkpoint["restore_targets"] != targets
+    retry, offer = await _upload_and_confirm_bundle(
+        session, storage, runner, artifact, monkeypatch, filename="renamed.zip",
+    )
     assert offer["phase"] == "restoring_vectors"
     assert offer["completed_records"] == offer["total_records"] == 4
     assert offer["completed_segments"] == offer["total_segments"] == 1
     assert "cursor" not in offer and "key" not in offer
-    await service.submit_import_decision(
-        session, retry.id, action="new", decision_token=retry.checkpoint["decision_token"], job_queue=Queue(),
-    )
     assert retry.checkpoint["restore_targets"] == targets
     assert retry.checkpoint["resumed_from"] == previous_id
     await session.refresh(transfer)
@@ -1365,6 +1486,7 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
     from sag_api.core.config import Settings
     from sag_api.db.models import Source
     from sag_api.enums import OctxTransferStatus
+    from sag_api.jobs import octx_tasks
     from sag_api.octx.runner import OctxRunner
     from sag_api.sag.octx_vector_protocol import configured_embedding_identity, embedding_identity
     from sag_api.services import knowledge_bundle_export as export_service
@@ -1418,8 +1540,14 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
         async def get_sag_session_factory(self, *_args):
             return engine_sessions
 
+        async def get_document_markdown(self, source_config_id, article_id, *, source):
+            async with engine_sessions() as reader:
+                return await reader.scalar(select(Article.content).where(
+                    Article.data_source_id == source_config_id, Article.id == article_id,
+                ))
+
         async def _vector_store(self, source_config_id, *_args):
-            return producer_vectors if source_config_id == source.sag_source_config_id else restored_vectors
+            return producer_vectors if source_config_id == producer_id else restored_vectors
 
         async def get_sag_embedding(self, *_args):
             return embedding
@@ -1449,6 +1577,7 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
     )
     monkeypatch.setattr(import_service, "settings", custom_settings)
     monkeypatch.setattr(export_service, "settings", custom_settings)
+    monkeypatch.setattr(octx_tasks, "SessionLocal", bundle_sessions)
 
     async def fake_smoke(*_args, **_kwargs):
         return {"sample_chunk_id": None, "search_stats": {}}
@@ -1459,6 +1588,7 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
     try:
         async with bundle_sessions() as session:
             source, ready, _pending = await _source_with_documents(session, tmp_path)
+            producer_id = source.sag_source_config_id
             identity = embedding_identity(embedding)
             if vector_scenario == "missing_identity":
                 source.config = {key: value for key, value in source.config.items() if key != "octx_vector_identity"}
@@ -1479,7 +1609,8 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
                         id=article_id,
                         data_source_id=source.sag_source_config_id,
                         title="Manual",
-                        content="# Manual\n\nA real structured snapshot.",
+                        content=Path(f"{ready.storage_path}.parsed.test.md").read_text(encoding="utf-8")
+                        + "\nA real structured snapshot.",
                         status="COMPLETED",
                         parse_status=ArticleParseStatus.COMPLETED,
                     )
@@ -1581,13 +1712,8 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
                 assert "vectors/profiles.json" in package.available_paths
 
             artifact = storage.resolve_key(export.artifact_key).read_bytes()
-            transfer = await import_service.create_import_transfer(
-                session,
-                UploadFile(filename="knowledge-bundle-real.zip", file=BytesIO(artifact)),
-                storage=storage,
-                job_queue=Queue(),
-            )
-            await import_service.preflight_import(session, transfer, storage=storage, runner=runner)
+            transfer, offer = await _upload_and_confirm_bundle(session, storage, runner, artifact, monkeypatch)
+            assert offer is None
             assert transfer.checkpoint["conflicts"][0]["target_source_id"] == source.id
             bundle_source = transfer.checkpoint["bundle_sources"][0]
             from sag_api.sag.octx_vector_protocol import ROLE_TARGETS
@@ -1612,13 +1738,6 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
             if vector_scenario == "missing_identity":
                 outer_profile = transfer.checkpoint["model_profiles"]["sources"][0]
                 assert outer_profile["embedding_model"] == configured_embedding_identity(custom_settings)
-            await import_service.submit_import_decision(
-                session,
-                transfer.id,
-                action="new",
-                decision_token=transfer.checkpoint["decision_token"],
-                job_queue=Queue(),
-            )
             if vector_scenario == "compatible":
                 transfer = await _retry_bundle_after_expired_staging(
                     session, transfer, storage, runner, RealEngine(), artifact, monkeypatch,
@@ -1662,6 +1781,9 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
             if vector_scenario == "compatible":
                 assert embedding.calls == []
                 assert all(len(records) == 1 for records in restored_vectors.records.values())
+                await _check_restored_image(
+                    session, restored_source, storage, RealEngine(), custom_settings.upload_dir, monkeypatch,
+                )
                 expected_vector_mode = "reused"
             else:
                 assert len(embedding.calls) == len(ROLE_TARGETS)
@@ -1699,6 +1821,7 @@ async def test_update_import_binds_existing_source_to_job(bundle_sessions, monke
             upload_sha256="a" * 64,
             checkpoint={
                 "transfer_kind": "knowledge_bundle",
+                "requested_by_user_id": "owner",
                 "bundle_metadata": {
                     "sources": [{"id": source.id, "name": source.name, "documents": []}],
                 },
@@ -1727,6 +1850,7 @@ async def test_update_import_binds_existing_source_to_job(bundle_sessions, monke
             with pytest.raises(ConflictError):
                 await import_service.submit_import_decision(
                     session, transfer.id, action="update", decision_token=token, job_queue=queue,
+                    requested_by_user_id="owner",
                 )
             assert queue.ids == []
             await session.refresh(transfer)
@@ -1739,6 +1863,7 @@ async def test_update_import_binds_existing_source_to_job(bundle_sessions, monke
             action="update",
             decision_token=token,
             job_queue=queue,
+            requested_by_user_id="owner",
         )
 
         assert transfer.target_source_id == source.id
@@ -2139,6 +2264,7 @@ async def test_update_import_collects_replaced_partition_documents_and_files(bun
             upload,
             storage=storage,
             job_queue=queue,
+            requested_by_user_id="owner",
         )
         await import_service.preflight_import(
             session,
@@ -2153,6 +2279,7 @@ async def test_update_import_collects_replaced_partition_documents_and_files(bun
             action="update",
             decision_token=transfer.checkpoint["decision_token"],
             job_queue=queue,
+            requested_by_user_id="owner",
         )
         assert transfer.status is OctxTransferStatus.QUEUED
 

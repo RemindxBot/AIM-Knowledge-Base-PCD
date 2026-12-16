@@ -23,7 +23,11 @@ from sag_api.services.knowledge_bundle_export import (
     default_knowledge_bundle_storage,
     is_knowledge_bundle_transfer,
 )
-from sag_api.services.knowledge_bundle_import import create_import_transfer, submit_import_decision
+from sag_api.services.knowledge_bundle_import import (
+    create_import_transfer,
+    require_import_owner,
+    submit_import_decision,
+)
 
 router = APIRouter(prefix="/knowledge-bundle", tags=["knowledge-bundle"])
 
@@ -64,9 +68,8 @@ async def get_transfer(
     session: AsyncSession = Depends(get_session),
 ) -> KnowledgeBundleTransferOut:
     transfer = await _transfer(session, transfer_id)
-    owner = (transfer.checkpoint or {}).get("requested_by_user_id")
-    if transfer.direction is OctxTransferDirection.IMPORT and owner and owner != user.id:
-        raise NotFoundError("knowledge bundle transfer not found")
+    if transfer.direction is OctxTransferDirection.IMPORT:
+        require_import_owner(transfer, user.id)
     return KnowledgeBundleTransferOut.from_transfer(transfer)
 
 
