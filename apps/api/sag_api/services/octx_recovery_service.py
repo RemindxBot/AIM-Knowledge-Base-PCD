@@ -17,6 +17,7 @@ from sag_api.enums import (
     JobStatus,
     JobType,
     OctxInstallationStatus,
+    OctxTransferDirection,
     OctxTransferStatus,
 )
 from sag_api.services.octx_gc_service import schedule_transfer_gc
@@ -163,7 +164,11 @@ async def recover_octx_state(session: AsyncSession) -> dict[str, int]:
             transfer.status = OctxTransferStatus.FAILED
             transfer.error = {
                 "code": "octx_recovery_attempts_exhausted",
-                "message": "导出进程多次异常退出，任务已停止自动恢复，请重试导出",
+                "message": (
+                    "导入任务已达到自动重试上限，请重新上传原文件。"
+                    if transfer.direction is OctxTransferDirection.IMPORT
+                    else "导出进程多次异常退出，任务已停止自动恢复，请重试导出"
+                ),
                 "retryable": True,
             }
             continue

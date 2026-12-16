@@ -60,10 +60,14 @@ async def create_export(
 @router.get("/transfers/{transfer_id}", response_model=KnowledgeBundleTransferOut)
 async def get_transfer(
     transfer_id: str,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> KnowledgeBundleTransferOut:
-    return KnowledgeBundleTransferOut.from_transfer(await _transfer(session, transfer_id))
+    transfer = await _transfer(session, transfer_id)
+    owner = (transfer.checkpoint or {}).get("requested_by_user_id")
+    if transfer.direction is OctxTransferDirection.IMPORT and owner and owner != user.id:
+        raise NotFoundError("knowledge bundle transfer not found")
+    return KnowledgeBundleTransferOut.from_transfer(transfer)
 
 
 @router.delete("/exports/{transfer_id}", response_model=KnowledgeBundleTransferOut)
@@ -126,7 +130,7 @@ async def create_import(
 async def decide_import(
     transfer_id: str,
     body: KnowledgeBundleImportDecision,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     job_queue: JobQueue = Depends(get_job_queue),
 ) -> KnowledgeBundleTransferOut:
@@ -136,6 +140,8 @@ async def decide_import(
         action=body.action,
         decision_token=body.decision_token,
         reset_vectors=body.reset_vectors,
+        resume=body.resume,
+        requested_by_user_id=user.id,
         job_queue=job_queue,
     )
     return KnowledgeBundleTransferOut.from_transfer(transfer)

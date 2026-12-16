@@ -157,7 +157,7 @@ def test_plan_store_rejects_duplicates_and_dangling_relations(tmp_path):
             store.add_relation("chunk_event", {"chunk_id": chunk_id, "event_id": event_id})
 
 
-def test_real_octx_structured_package_streams_into_plan_store(tmp_path):
+def test_real_octx_structured_package_streams_into_plan_store(tmp_path, monkeypatch):
     from octx import create_octx
     from octx.sag_align import write_structured_to_workspace
 
@@ -211,9 +211,41 @@ def test_real_octx_structured_package_streams_into_plan_store(tmp_path):
     }
     assert stats.document_ids == (document_id,)
 
+    monkeypatch.setattr("sag_api.sag.octx_importer.import_segment_ends", lambda total: (2, 4, total))
+    commits = []
+
+    def checkpoint(done, total):
+        commits.append((done, total))
+        if done == 4:
+            raise RuntimeError("stopped after two commits")
+
+    def build():
+        return build_structured_plan(
+            package_path, tmp_path / "resumable.sqlite3", "9f38a52a-bceb-4d19-9889-7874cd049b43",
+            expected_records=6, on_commit=checkpoint,
+        )
+
+    with pytest.raises(RuntimeError, match="two commits"):
+        build()
+    assert build() == stats
+    assert commits == [(2, 6), (4, 6), (6, 6)]
+
+
+@pytest.mark.parametrize("total, expected", [(1, 1), (2000, 1), (2001, 2), (17978, 9), (100001, 10)])
+def test_import_segment_ends_are_balanced_and_capped(total, expected):
+    from sag_api.sag.octx_importer import import_segment_ends
+
+    ends = import_segment_ends(total)
+    assert len(ends) == expected
+    assert ends[-1] == total
+    lengths = [end - start for start, end in zip((0, *ends[:-1]), ends, strict=True)]
+    assert min(lengths) > 0
+    assert max(lengths) - min(lengths) <= 1
+
 
 @pytest.mark.asyncio
-async def test_structured_plan_imports_one_atomic_shadow_partition(tmp_path):
+@pytest.mark.parametrize("interrupted", [False, True])
+async def test_structured_plan_imports_shadow_partition(tmp_path, monkeypatch, interrupted):
     from sqlalchemy import func, select
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from zleap.sag.db.models import (
@@ -279,13 +311,25 @@ async def test_structured_plan_imports_one_atomic_shadow_partition(tmp_path):
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     await create_missing_relation_tables(engine, "normal")
     try:
-        stats = await import_structured_plan(
-            plan_path,
-            namespace,
-            source_config_id="shadow-source-config",
-            source_name="Imported",
-            session_factory=sessions,
-        )
+        commits = []
+
+        async def record_commit(completed, total):
+            commits.append((completed, total))
+            if completed == 4:
+                raise RuntimeError("lost receipt after first event commit")
+
+        options = dict(source_config_id="shadow-source-config", source_name="Imported", session_factory=sessions)
+        if interrupted:
+            monkeypatch.setattr("sag_api.sag.octx_importer.import_segment_ends", lambda total: (3, 4, 6, total))
+            options["on_commit"] = record_commit
+            with pytest.raises(RuntimeError, match="lost receipt"):
+                await import_structured_plan(plan_path, namespace, **options)
+            async with sessions() as session:
+                assert await session.scalar(select(func.count()).select_from(SourceEvent)) == 1
+            options["resume"] = True
+        stats = await import_structured_plan(plan_path, namespace, **options)
+        if interrupted:
+            assert commits == [(3, 7), (4, 7), (6, 7), (7, 7)]
         assert stats.counts == {
             "documents": 1,
             "chunks": 1,

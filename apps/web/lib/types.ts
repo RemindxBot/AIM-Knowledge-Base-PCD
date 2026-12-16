@@ -977,6 +977,22 @@ export interface KnowledgeBundleWarning {
   code?: string;
 }
 
+export interface KnowledgeBundleSegment {
+  phase?: string;
+  source_index?: number;
+  total_sources?: number;
+  completed_records?: number;
+  total_records?: number;
+  completed_segments?: number;
+  total_segments?: number;
+}
+
+export interface KnowledgeBundleResume extends KnowledgeBundleSegment {
+  action: "new" | "update";
+  reset_vectors: boolean;
+  progress: number;
+}
+
 export interface KnowledgeBundleTransfer {
   id: string;
   direction: KnowledgeBundleTransferDirection;
@@ -994,7 +1010,11 @@ export interface KnowledgeBundleTransfer {
   decision_token: string | null;
   artifact_name: string | null;
   record_counts?: Record<string, number>;
-  progress_detail?: Record<string, unknown>;
+  progress_detail?: Record<string, unknown> & KnowledgeBundleSegment & {
+    resume?: KnowledgeBundleResume;
+    resumed?: boolean;
+    can_resume?: boolean;
+  };
   validation_report?: Record<string, unknown> | null;
   warnings?: KnowledgeBundleWarning[];
   error?: { code?: string; message?: string } | null;
@@ -1012,6 +1032,7 @@ export interface KnowledgeBundleExportRequest {
 export interface KnowledgeBundleImportDecision {
   action: "create_new" | "overwrite";
   reset_vectors?: boolean;
+  resume?: boolean;
 }
 
 export type OctxTransferDirection = "import" | "export";
