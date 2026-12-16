@@ -580,7 +580,16 @@ def _copy_originals(
             if operation_id != document.published_operation_id or not isinstance(parsed_value, str):
                 continue
             parsed = _safe_source_file(Path(parsed_value), source_root)
-            if parsed is None or parsed.parent != raw.parent:
+            if parsed is None:
+                continue
+            # ZIP restores put parser files in <source>/<document_id>. Compare the
+            # resolved parent with the literal child to reject links to siblings.
+            if parsed.parent != raw.parent and not (
+                operation_id
+                and raw.parent == source_root.resolve()
+                and raw.name.startswith(f"{document.id}_")
+                and parsed.parent == raw.parent / document.id
+            ):
                 continue
             parsed_relative = PurePosixPath("parsed") / f"{document.id}{parsed.suffix[:10]}"
             parsed_target = long_path(destination / Path(*parsed_relative.parts))

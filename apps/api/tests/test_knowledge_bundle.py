@@ -309,6 +309,27 @@ def test_copy_originals_uses_bounded_paths_and_preserves_restore_names(tmp_path)
     assert (tmp_path / "bundle" / f"assets/{document_id}/images/page.png").read_bytes() == b"PNG"
 
 
+def test_copy_originals_rejects_sibling_document_directory(tmp_path):
+    from sag_api.db.models import Document, Job
+    from sag_api.services.knowledge_bundle_export import _copy_originals
+
+    root = tmp_path / "uploads"
+    sibling = root / uuid.uuid4().hex / "manual.pdf.parsed.md"
+    sibling.parent.mkdir(parents=True)
+    sibling.write_text("# Other document", encoding="utf-8")
+    doc = Document(id=uuid.uuid4().hex, published_operation_id="published")
+    raw = root / f"{doc.id}_manual.pdf"
+    raw.write_bytes(b"PDF")
+    doc.storage_path = str(raw)
+    job = Job(document_id=doc.id, payload={
+        "process_request": {"context": {"operation_id": doc.published_operation_id}},
+        "parsed_artifact": {"path": str(sibling)},
+    })
+
+    originals, _ = _copy_originals([doc], [job], source_root=root, destination=tmp_path / "bundle")
+    assert "parser_artifact" not in originals[doc.id]
+
+
 @pytest.mark.asyncio
 async def test_export_freezes_ready_documents_and_writes_safe_portable_bundle(bundle_sessions, tmp_path, monkeypatch):
     from sag_api.enums import OctxTransferStatus
@@ -995,8 +1016,27 @@ async def test_import_validates_conflicts_and_restores_new_source(bundle_session
         assert parsed_path.is_file()
         from sag_api.parsing.mineru_artifacts import assets_dir_for
 
-        assert Path(assets_dir_for(str(parsed_path))).joinpath("images/page.png").is_file()
+        assets = Path(assets_dir_for(str(parsed_path)))
+        assert (assets / "images/page.png").is_file()
         assert "never-export" not in json.dumps(restored_source.config)
+
+        reexport = await export_service.create_export_transfer(
+            session, source_ids=[restored_source.id], all_sources=False, include_originals=True,
+            include_vectors=False, job_queue=queue,
+        )
+        await export_service.execute_export(
+            session, reexport, storage=storage, runner=runner, engine_manager=ExportEngine(),
+        )
+        with zipfile.ZipFile(storage.resolve_key(reexport.artifact_key)) as archive:
+            metadata = json.loads(archive.read("metadata.json"))["sources"][0]
+            root = f"sources/{metadata['slug']}"
+            original = metadata["documents"][0]["original"]
+            assert archive.read(f"{root}/{original['path']}") == b"PDF!"
+            parser = original["parser_artifact"]
+            assert parser["filename"] == parsed_path.name
+            assert parser["assets_filename"] == assets.name
+            assert archive.read(f"{root}/{parser['path']}") == parsed_path.read_bytes()
+            assert archive.read(f"{root}/{parser['assets_path']}/images/page.png") == b"PNG"
 
 
 def test_archive_validation_rejects_traversal(tmp_path):
