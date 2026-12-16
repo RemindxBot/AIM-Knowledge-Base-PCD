@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import {
   isKnowledgeBundleTransferPending,
@@ -196,14 +196,20 @@ export function KnowledgeBundleImportDialog({
     completionNotified.current = null;
   }, [open]);
 
-  const reportPollingError = React.useCallback((reason: unknown | null) => {
+  const reportImportError = React.useCallback((reason: unknown | null) => {
+    if (reason instanceof ApiError && reason.code === "knowledge_bundle_reupload_required") {
+      setTransfer(null);
+      setFile(null);
+      setError(new Error(t("reuploadRequired")));
+      return;
+    }
     setError(reason);
-  }, []);
+  }, [t]);
   useKnowledgeBundleTransferPolling({
     open,
     transfer,
     onTransfer: setTransfer,
-    onError: reportPollingError,
+    onError: reportImportError,
   });
 
   const status = transfer ? normalizedKnowledgeBundleStatus(transfer.status) : null;
@@ -257,7 +263,7 @@ export function KnowledgeBundleImportDialog({
       const next = await api.uploadKnowledgeBundle(nextFile);
       setTransfer(next);
     } catch (reason) {
-      setError(reason);
+      reportImportError(reason);
     } finally {
       setUploading(false);
     }
@@ -275,7 +281,7 @@ export function KnowledgeBundleImportDialog({
       });
       setTransfer(next);
     } catch (reason) {
-      setError(reason);
+      reportImportError(reason);
     } finally {
       setDeciding(false);
     }

@@ -164,8 +164,21 @@ describe("source deletion management", () => {
     current = { ...source, status: "deleting", deletion_job: job };
     await render();
     expect(container.querySelector('[role="status"]')?.textContent).toBe("清理向量 2/4");
+    const trigger = container.querySelector('button[aria-label="信源删除进度"]')!;
+    const detail = () => document.querySelector('[role="dialog"][aria-label="信源删除进度"]')?.textContent;
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     await click("信源删除进度");
-    const detail = () => document.querySelector('[role="tooltip"]')?.textContent;
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(detail()).toContain("向量表 2/4");
+    await click("信源删除进度");
+    expect(detail()).toBeUndefined();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await click("信源删除进度");
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(detail()).toBeUndefined();
+    await click("信源删除进度");
     expect(detail()).toContain("已用 3 秒");
     expect(detail()).toContain("7,600 条");
     expect(detail()).toContain("待确认");
@@ -206,7 +219,7 @@ describe("source deletion management", () => {
     current = { ...source, status: "delete_failed", deletion_job: job };
     await render("row");
     await click("信源删除进度");
-    const detail = document.querySelector('[role="tooltip"]')?.textContent;
+    const detail = document.querySelector('[role="dialog"][aria-label="信源删除进度"]')?.textContent;
     expect(detail).toContain("Storage unavailable");
     expect(detail).toContain("分区 2/2");
     expect(detail).toContain("向量表 2/3");

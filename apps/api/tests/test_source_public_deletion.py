@@ -559,6 +559,69 @@ async def test_upload_binds_the_initialized_document_control_revision(deleting_s
         assert job.payload["control_revision"] == document.control_revision == 1
 
 
+async def test_source_delete_sweeps_orphan_vectors_without_graph_rows(document_engine_manager):
+    from zleap.sag.core.adapters.models import VectorRecord
+
+    from sag_api.services.source_service import _range_delete_request
+
+    manager = document_engine_manager
+    target, peer = uuid4().hex, uuid4().hex
+    orphan_id, keep_id = uuid4().hex, uuid4().hex
+    store = await manager._vector_store(target)
+    collections = {
+        "entity_vectors": "vector",
+        "event_vectors_wide": "content_vector",
+        "event_entity_vectors": "vector",
+        "source_chunks": "content_vector",
+    }
+    for name, field in collections.items():
+        result = await store.upsert(name, [
+            VectorRecord(orphan_id, {"data_source_id": target}, {field: [1.0, 0.0]}),
+            VectorRecord(keep_id, {"data_source_id": peer}, {field: [0.0, 1.0]}),
+        ])
+        assert result.success_count == 2
+
+    receipts = []
+
+    async def record(kinds, result):
+        if result is not None:
+            receipts.append((kinds[result.position], result.deleted_rows))
+
+    result = await manager.delete_data(_range_delete_request(target, uuid4().hex), on_vector_progress=record)
+    assert result.status == "succeeded" and result.checkpoint == "ready"
+    for name in collections:
+        assert [row.id for row in await store.get_many(name, [orphan_id, keep_id])] == [keep_id]
+    assert receipts == [("entities", 1), ("events", 1), ("associations", 1), ("chunks", 1)]
+
+
+async def test_empty_graph_sweep_failure_retries_even_with_ready_receipt(document_engine_manager, monkeypatch):
+    from lancedb.table import AsyncTable
+    from zleap.sag.core.adapters.models import VectorRecord
+
+    from sag_api.core.errors import UpstreamError
+    from sag_api.services.source_service import _range_delete_request
+
+    manager = document_engine_manager
+    target = uuid4().hex
+    request = _range_delete_request(target, uuid4().hex)
+    store = await manager._vector_store(target)
+    await store.upsert("source_chunks", [
+        VectorRecord("orphan", {"data_source_id": target}, {"content_vector": [1.0, 0.0]}),
+    ])
+
+    async def fail(*_args):
+        raise OSError("temporary storage error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AsyncTable, "delete", fail)
+        with pytest.raises(UpstreamError) as error:
+            await manager.delete_data(request)
+        assert error.value.retryable
+    assert await store.get_many("source_chunks", ["orphan"])
+    assert (await manager.delete_data(request)).status == "succeeded"
+    assert not await store.get_many("source_chunks", ["orphan"])
+
+
 async def test_source_vector_batch_replays_after_lost_write_acknowledgement(document_engine_manager, monkeypatch):
     from lancedb.table import AsyncTable
     from zleap.sag.core.adapters.models import VectorRecord

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Loader2, Play } from "lucide-react";
 import { useNow, useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -154,69 +155,67 @@ function DeletionDetails({ deletion }: { deletion: Deletion }) {
   const t = useTranslations("SourceCard");
   const { tables, done, progress } = deletion;
   const summary = tableSummary(tables);
-  const [open, setOpen] = React.useState(false);
   return (
-    <Tooltip open={open} onOpenChange={setOpen} delayDuration={120}>
-      <TooltipTrigger asChild>
+    <Popover.Root>
+      <Popover.Trigger asChild>
         <button
           type="button"
           aria-label={t("deleteProgress")}
           className={cn(
             badgeVariants({ variant: deletion.failed ? "destructive" : "secondary" }),
-            "shrink-0 gap-1 whitespace-nowrap px-1.5 tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+            "group shrink-0 gap-1 whitespace-nowrap px-1.5 tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
           )}
-          onClick={(event) => {
-            event.preventDefault();
-            setOpen(true);
-          }}
         >
           {deletion.running && <Loader2 aria-hidden className="motion-safe:animate-spin" />}
           <span role="status">{deletion.label}</span>
-          <ChevronDown aria-hidden />
+          <ChevronDown aria-hidden className="group-data-[state=open]:rotate-180" />
         </button>
-      </TooltipTrigger>
-      <TooltipContent
-        side="bottom" align="end" collisionPadding={12} sideOffset={8}
-        className="w-80 max-w-[calc(100vw-24px)] space-y-3 whitespace-normal rounded-xl border bg-popover p-4 text-popover-foreground shadow-lift"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium">{progress && progress.partitions.length > 1
-            ? t("deleteDetails.partition", { current: progress.partition, total: progress.partitions.length })
-            : t("deleteProgress")}</span>
-          {deletion.startedAt && <DeletionElapsed startedAt={deletion.startedAt} />}
-        </div>
-        {(deletion.canContinue || !tables.length) && deletion.detail && (
-          <div className="break-words text-muted-foreground">{deletion.detail}</div>
-        )}
-        {tables.length > 0 && <>
-          <div className="flex items-center justify-between gap-2 tabular-nums">
-            <span className="font-medium">{t("deleteDetails.tables", { done, total: tables.length })}</span>
-            {summary && <span className="text-muted-foreground">
-              {t("deleteDetails.rows", { count: summary.count })} · {t("deleteDetails.duration", { ms: summary.ms })}
-            </span>}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          aria-label={t("deleteProgress")}
+          side="bottom" align="end" collisionPadding={12} sideOffset={8}
+          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] space-y-3 overflow-y-auto whitespace-normal rounded-xl border bg-popover p-4 text-xs text-popover-foreground shadow-lift"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">{progress && progress.partitions.length > 1
+              ? t("deleteDetails.partition", { current: progress.partition, total: progress.partitions.length })
+              : t("deleteProgress")}</span>
+            {deletion.startedAt && <DeletionElapsed startedAt={deletion.startedAt} />}
           </div>
-          <div className="grid grid-cols-2 gap-2 tabular-nums">
-            {tables.map((table, index) => (
-              <div key={index} className="space-y-1 rounded-md bg-muted/60 px-2.5 py-2">
-                <div className="flex items-center justify-between gap-1 text-muted-foreground">
-                  {t(`deleteDetails.${table.kind}`)}
-                  {table.status === "deleted" && <Check aria-hidden className="size-3.5 shrink-0 text-success" />}
-                </div>
-                {table.status === "deleted" ? (
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-1">
-                    <span className="font-medium">{table.deleted_rows == null
-                      ? t("deleteDetails.confirmed") : t("deleteDetails.rows", { count: table.deleted_rows })}</span>
-                    {table.elapsed_ms != null && <span className="text-[11px] text-muted-foreground">
-                      {t("deleteDetails.duration", { ms: table.elapsed_ms })}
-                    </span>}
+          {(deletion.canContinue || !tables.length) && deletion.detail && (
+            <div className="break-words text-muted-foreground">{deletion.detail}</div>
+          )}
+          {tables.length > 0 && <>
+            <div className="flex items-center justify-between gap-2 tabular-nums">
+              <span className="font-medium">{t("deleteDetails.tables", { done, total: tables.length })}</span>
+              {summary && <span className="text-muted-foreground">
+                {t("deleteDetails.rows", { count: summary.count })} · {t("deleteDetails.duration", { ms: summary.ms })}
+              </span>}
+            </div>
+            <div className="grid grid-cols-2 gap-2 tabular-nums">
+              {tables.map((table, index) => (
+                <div key={index} className="space-y-1 rounded-md bg-muted/60 px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-1 text-muted-foreground">
+                    {t(`deleteDetails.${table.kind}`)}
+                    {table.status === "deleted" && <Check aria-hidden className="size-3.5 shrink-0 text-success" />}
                   </div>
-                ) : <span className="block text-muted-foreground">{t(`deleteDetails.${table.status}`)}</span>}
-              </div>
-            ))}
-          </div>
-        </>}
-      </TooltipContent>
-    </Tooltip>
+                  {table.status === "deleted" ? (
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+                      <span className="font-medium">{table.deleted_rows == null
+                        ? t("deleteDetails.confirmed") : t("deleteDetails.rows", { count: table.deleted_rows })}</span>
+                      {table.elapsed_ms != null && <span className="text-[11px] text-muted-foreground">
+                        {t("deleteDetails.duration", { ms: table.elapsed_ms })}
+                      </span>}
+                    </div>
+                  ) : <span className="block text-muted-foreground">{t(`deleteDetails.${table.status}`)}</span>}
+                </div>
+              ))}
+            </div>
+          </>}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

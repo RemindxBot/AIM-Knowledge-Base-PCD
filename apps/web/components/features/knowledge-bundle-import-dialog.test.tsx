@@ -416,6 +416,17 @@ describe("KnowledgeBundleImportDialog overwrite scope", () => {
     expect(onImported).toHaveBeenCalled();
   });
 
+  it("returns to the file picker for a legacy import without a verified uploader", async () => {
+    decideMock.mockRejectedValue(new ApiError(409, "knowledge_bundle_reupload_required", "Unknown uploader"));
+    await mountDialog({ transfer: decisionTransfer() });
+    await chooseFile();
+    await act(async () => buttonByText("创建为新信源")!.click());
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("请重新上传 ZIP 文件");
+    expect(document.querySelector("#knowledge-bundle-import-dropzone")).not.toBeNull();
+    expect(buttonByText("创建为新信源")).toBeUndefined();
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the backend conflict error without re-uploading or retrying the decision", async () => {
     decideMock.mockRejectedValue(
       new ApiError(409, "knowledge_bundle_targets_changed", "目标信源在导出后已变化，请重新确认。"),

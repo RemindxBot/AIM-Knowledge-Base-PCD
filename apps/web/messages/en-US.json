@@ -588,6 +588,7 @@
     "chooseAnother": "Choose another file",
     "invalidFile": "Choose a .zip or .octx file.",
     "importFailed": "Failed to import the source bundle. Please try again.",
+    "reuploadRequired": "We couldn't verify who uploaded this ZIP file. Please upload it again.",
     "importProgress": "Source bundle import progress",
     "buildingPlan": "Preparing import data",
     "overallProgress": "Overall {progress}%",

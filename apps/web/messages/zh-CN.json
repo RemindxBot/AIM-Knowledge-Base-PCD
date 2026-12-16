@@ -588,6 +588,7 @@
     "chooseAnother": "重新选择文件",
     "invalidFile": "请选择 .zip 或 .octx 文件。",
     "importFailed": "信源数据包导入失败，请重试。",
+    "reuploadRequired": "无法确认旧任务的上传账号，请重新上传 ZIP 文件。",
     "importProgress": "信源数据包导入进度",
     "buildingPlan": "正在准备导入数据",
     "overallProgress": "总进度 {progress}%",
