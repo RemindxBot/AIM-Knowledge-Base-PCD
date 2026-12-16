@@ -108,6 +108,25 @@ def test_plan_store_persists_mappings_relations_and_primary_chunk(tmp_path):
         assert reopened.get_record("event", event_id)["title"] == "Event"
 
 
+def test_plan_store_rolls_back_all_writes_on_invalid_relation(tmp_path):
+    from sag_api.sag.octx_plan_store import OctxPlanError, OctxPlanStore
+
+    path = tmp_path / "plan.sqlite3"
+    namespace = uuid.uuid4()
+    event_id, entity_id = str(uuid.uuid4()), str(uuid.uuid4())
+    with pytest.raises(OctxPlanError, match="unknown entity"):
+        with OctxPlanStore(path, namespace) as store:
+            store.add_record("event", {"id": event_id})
+            store.add_record("entity", {"id": entity_id, "type": "topic", "name": "OCTX"})
+            store.ensure_entity_type("topic")
+            store.add_relation("event_entity", {"event_id": event_id, "entity_id": entity_id})
+            store.add_relation("event_entity", {"event_id": event_id, "entity_id": str(uuid.uuid4())})
+
+    with OctxPlanStore(path, namespace, create=False) as reopened:
+        assert reopened.count("event") == reopened.count("entity") == reopened.count("event_entity") == 0
+        assert list(reopened.iter_entity_types()) == []
+
+
 def test_plan_store_rejects_duplicates_and_dangling_relations(tmp_path):
     from sag_api.sag.octx_plan_store import OctxPlanError, OctxPlanStore
 
