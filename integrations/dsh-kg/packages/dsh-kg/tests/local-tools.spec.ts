@@ -168,7 +168,12 @@ describe('local KG tools', () => {
     ])
     const localSearch = tools.find(tool => tool.name === 'kg_search')!
     expect(Object.keys(localSearch.parameters.properties ?? {})).toEqual(['query', 'source_ids', 'strategy', 'limit'])
-    expect(localSearch.parameters.properties).toMatchObject({ strategy: { enum: ['vector', 'multi', 'multi_es_fast', 'multi_jev'] } })
+    expect(localSearch.parameters.properties).toMatchObject({
+      query: { description: expect.stringContaining('titles') },
+      source_ids: { type: 'array', items: { type: 'string' }, description: expect.stringContaining('sources[].id') },
+      strategy: { enum: ['vector', 'multi', 'multi_es_fast', 'multi_jev'] },
+      limit: { type: 'integer', description: expect.stringContaining('top_k') },
+    })
     expect(Object.keys((localSearch.output.schema as { properties: Record<string, unknown> }).properties)).toEqual(['query', 'retrieval', 'hasMore', 'evidences', 'images'])
     expect(JSON.stringify(localSearch.output.schema)).not.toContain('namespaceId')
     const localRead = tools.find(tool => tool.name === 'kg_read')!
@@ -477,7 +482,9 @@ describe('local KG tools', () => {
     expect(result).toMatchObject({ hasMore: true, images: [{ imageUrl, caption: '展厅平面图' }] })
     const rendered = tool.output.render({ query: '平面图' }, result as JsonValue)[0]!
     assert(rendered.type === 'text')
-    expect(rendered.text).toContain('More evidence matched')
+    expect(rendered.text).toContain('More matches exist')
+    expect(rendered.text).toContain('directly citable')
+    expect(rendered.text).not.toMatch(/refine the query|raise limit/i)
     expect(rendered.text).toContain('展厅平面图')
     expect(rendered.text).toContain(imageUrl)
     expect(rendered.text).not.toContain('![')
