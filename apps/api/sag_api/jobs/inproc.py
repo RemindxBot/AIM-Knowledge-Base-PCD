@@ -673,11 +673,11 @@ class InProcessAsyncQueue(JobQueue):
             try:
                 async with self._session_factory() as session:
                     job = await schedule_transfer_gc(session)
-                    if job is None:
-                        continue
-                    job_id = job.id
+                    job_id = job.id if job is not None else None
+                    # Persist expired decisions even when a sweep is already queued.
                     await session.commit()
-                await self.enqueue_durably(job_id)
+                if job_id is not None:
+                    await self.enqueue_durably(job_id)
             except Exception:
                 log.exception("定期调度过期导入导出文件清理失败")
 
