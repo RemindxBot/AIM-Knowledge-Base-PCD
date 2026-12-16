@@ -39,7 +39,45 @@ def _make_writable(path: str | Path) -> None:
     os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
 
 
-def _clear_readonly(func, path: str, _exc_info) -> None:
+def _unlink_windows_readonly_link(path: str) -> None:
+    """Unlink one name without clearing the read-only bit shared by all hard links."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.SetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    kernel.SetFileInformationByHandle.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+
+    # DELETE, share read/write/delete, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT.
+    handle = kernel.CreateFileW(path, 0x10000, 7, None, 3, 0x00200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        # FileDispositionInfoEx with DELETE | POSIX_SEMANTICS | IGNORE_READONLY_ATTRIBUTE.
+        flags = wintypes.DWORD(0x01 | 0x02 | 0x10)
+        if not kernel.SetFileInformationByHandle(handle, 21, ctypes.byref(flags), ctypes.sizeof(flags)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _clear_readonly(func, path: str, exc_info) -> None:
+    if os.name == "nt" and func is os.unlink and getattr(exc_info[1], "winerror", None) == 5:
+        info = os.lstat(path)
+        if (
+            stat.S_ISREG(info.st_mode) and info.st_nlink > 1
+            and info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY
+            and not _is_reparse_or_symlink(Path(path))
+        ):
+            _unlink_windows_readonly_link(path)
+            return
     try:
         _make_writable(path)
     except OSError:

@@ -14,7 +14,7 @@ Local mode provides all tools. Embedded mode exposes only `kg_search` and `kg_re
 | Tool | Arguments | Purpose |
 | --- | --- | --- |
 | `kg_search` | See below | Return citable text, evidence references and available images. |
-| `kg_read` | `evidence_ref`, `offset?: integer`, `max_chars?: integer`, embedded `include_events?: boolean` | Read a page on request. Locally this repeats the hit and cannot reach adjacent text. |
+| `kg_read` | `evidence_ref`, `offset?: integer`, `max_chars?: integer`, embedded `include_events?: boolean` | Read a page of a hit on request or to recover missing text. Local reads stay within the same chunk. |
 | `kg_read_image` | `image_url`, `caption?` | Fetch a KG asset as a DSH image attachment. Caption defaults to the filename. |
 | `kg_list_sources` | `{}` | Resolve a named KB to its `sources[].id`. |
 | `kg_status` | `{}` | Diagnose connectivity and capabilities. |
@@ -71,15 +71,15 @@ Only the two parallel rows go together. Replace `<…>` with actual IDs or retur
 | 任务 | 首轮 | 继续条件 |
 | --- | --- | --- |
 | 翻译、改写、计算、沿用已引用的规则 | 直接答 | 新事实或换范围才检索 |
-| 普通问答、同一规则下的比较 | 查一次 | 只在已有相关依据、仍缺明确要点时，针对该项补查一次。没有相关命中就停 |
+| 普通问答、同一规则下的比较 | 查一次 | 最多补查一次。已有相关依据时只查缺项。首轮无相关命中时，若能用题中确切编号或已知别名重写查询，可在原范围用原策略重查。没有新线索就停 |
 | 跨章节、关联校核、冲突检查 | 先按依据拆分，同一轮并行查两项，每条 `limit=8` | 只沿缺失关系补查。合计最多 3 次搜索。查过两次只剩一次。1+2 或 2+1 后直接作答 |
 | 明确扩搜（“尽可能的搜索证据”“尽可能地搜索证据”“扩大搜索范围”“多搜几轮”） | 按问题类型查 | 在原范围另起一轮查独立佐证或反例，之后只沿新增线索深入，合计最多 5 次。否定说法不触发 |
 
 - 每轮最多两次搜索。同轮两次算一轮。即使是同一对象，基础取值规则和应用公式也可同时查，无需先查概览。若下一条查询取决于上一条的结果，才按顺序查。
 - 每个所求量都要有适用的依据，包含必要的中间关系。核对对象、条件、日期和单位。不能把待判断的命题当作依据。冲突要对照双方原文，无法裁决就注明分歧。
 - **能从已查原式和题给数据推导就算有据，立即回答并标注推得。** 除非要求原文直引，无须再找相同写法、同参数例题或文字结论。
-- 重复命中或权限不足就停。缺项只标出无法回答的部分，不能推断全库没有。无需凑满次数、改写同义词或联网。
-- 本地 `kg_search` 已返回命中原文。仅当用户要求、工具明确截断或嵌入模式摘录缺文时用 `kg_read`。从 0 或指定位置开始，问答每页至多 `max_chars: 2000`。仍需正文才按返回偏移量续读。
+- 重复命中或权限不足就停。缺项只标出无法回答的部分，不能推断全库没有。不反复换同义词，不为补齐依据自行联网。
+- 命中内容足够就直接引用。仅当用户要求、工具明确截断或摘录缺少作答所需的具体内容时用 `kg_read`。本地词法命中可能是摘录，回读只覆盖同一分块，不能读相邻分块。从 0 或指定位置开始，问答每页至多 `max_chars: 2000`。仍需正文才按返回偏移量续读。
 
 ### Figures
 

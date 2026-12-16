@@ -12,17 +12,18 @@ import time
 import unicodedata
 import uuid
 import zipfile
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterator
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, BinaryIO, TypeVar
 
 from fastapi import UploadFile
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sag_api.core.config import settings
-from sag_api.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
+from sag_api.core.errors import ConflictError, ForbiddenError, NotFoundError, ServiceUnavailableError, ValidationError
 from sag_api.db.models import Document, Job, OctxTransfer, Source
 from sag_api.enums import (
     DocumentStatus,
@@ -36,6 +37,7 @@ from sag_api.parsing.mineru_artifacts import assets_dir_for
 from sag_api.sag.octx_importer import extraction_model_metadata
 from sag_api.sag.octx_snapshot import export_snapshot
 from sag_api.sag.octx_vector_protocol import configured_embedding_identity
+from sag_api.services.deletion_cleanup import remove_path_strict
 from sag_api.services.octx_checkpoint import merge_checkpoint
 from sag_api.services.octx_gc_service import remove_transfer_staging
 from sag_api.services.octx_transfer_common import _create_job, _ensure_transfer_active
@@ -117,12 +119,37 @@ def long_path(path: Path) -> Path:
     return Path("\\\\?\\" + absolute)
 
 
-def file_sha256(path: Path) -> str:
+def _file_blocks(stream: BinaryIO, stop: threading.Event | None) -> Iterator[bytes]:
+    while stop is None or not stop.is_set():
+        block = stream.read(1024 * 1024)
+        if not block:
+            return
+        # Cancellation may have arrived during a slow read. Avoid starting
+        # another write or hash update in that case.
+        if stop is not None and stop.is_set():
+            break
+        yield block
+    raise ConflictError("export cancelled during file I/O")
+
+
+def file_sha256(path: Path, *, stop: threading.Event | None = None) -> str:
     digest = hashlib.sha256()
     with long_path(path).open("rb") as stream:
-        while block := stream.read(1024 * 1024):
+        for block in _file_blocks(stream, stop):
             digest.update(block)
     return digest.hexdigest()
+
+
+def _copy_bundle_file(
+    source: Path, target: Path, *, stop: threading.Event | None, checksum: bool = False,
+) -> str | None:
+    digest = hashlib.sha256() if checksum else None
+    with long_path(source).open("rb") as stream, long_path(target).open("xb") as output:
+        for block in _file_blocks(stream, stop):
+            output.write(block)
+            if digest is not None:
+                digest.update(block)
+    return digest.hexdigest() if digest is not None else None
 
 
 def bundle_files(root: Path) -> list[tuple[Path, str]]:
@@ -137,6 +164,15 @@ def bundle_files(root: Path) -> list[tuple[Path, str]]:
         for path in sorted(walk_root.rglob("*"))
         if path.is_file()
     ]
+
+
+def _manifest_files(root: Path, stop: threading.Event) -> tuple[list[tuple[Path, str]], list[dict[str, Any]]]:
+    paths = bundle_files(root)
+    files = [
+        {"path": relative, "sha256": file_sha256(path, stop=stop), "size_bytes": path.stat().st_size}
+        for path, relative in paths if path.name != "bundle-manifest.json"
+    ]
+    return paths, files
 
 
 def _slug(value: str, source_id: str, used: set[str]) -> str:
@@ -217,13 +253,23 @@ class KnowledgeBundleStorage:
                 pass
             raise
 
-    def publish_artifact(self, temporary: Path, transfer_id: str) -> str:
+    def artifact_path(self, transfer_id: str) -> Path:
         key = artifact_key_for(self._component(transfer_id))
         target = self.resolve_key(key)
+        if target != self.root / key or target.is_dir():
+            raise ValueError("unexpected knowledge bundle artifact path")
+        return target
+
+    def publish_artifact(self, temporary: Path, transfer_id: str) -> str:
+        target = self.artifact_path(transfer_id)
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         temporary.chmod(0o400)
+        # The caller owns the publication transaction. Windows cannot replace
+        # an uncommitted read-only ZIP left by a previous attempt.
+        if os.name == "nt" and target.is_file():
+            remove_path_strict(long_path(target))
         os.replace(temporary, target)
-        return key
+        return artifact_key_for(transfer_id)
 
 
 def default_knowledge_bundle_storage() -> KnowledgeBundleStorage:
@@ -499,9 +545,9 @@ def _copy_originals(
     stop: threading.Event | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     def copy_asset(src, dst):
-        if stop and stop.is_set():
-            raise ConflictError("export cancelled during asset copy")
-        return shutil.copy2(src, dst)
+        _copy_bundle_file(Path(src), Path(dst), stop=stop)
+        shutil.copystat(src, dst)
+        return dst
 
     originals: dict[str, dict[str, Any]] = {}
     warnings: list[dict[str, Any]] = []
@@ -511,7 +557,7 @@ def _copy_originals(
             jobs_by_document.setdefault(job.document_id, []).append(job)
     for document in documents:
         if stop and stop.is_set():
-            break
+            raise ConflictError("export cancelled during original copy")
         raw = _safe_source_file(Path(document.storage_path), source_root)
         if raw is None:
             warnings.append({"document_id": document.id, "code": "original_missing"})
@@ -519,10 +565,10 @@ def _copy_originals(
         relative_original = PurePosixPath("raw") / f"{document.id}{raw.suffix[:10]}"
         target = long_path(destination / Path(*relative_original.parts))
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(raw, target)
+        checksum = _copy_bundle_file(raw, target, stop=stop, checksum=True)
         record: dict[str, Any] = {
             "path": relative_original.as_posix(),
-            "sha256": file_sha256(target),
+            "sha256": checksum,
             "size_bytes": target.stat().st_size,
         }
         candidates = sorted(jobs_by_document.get(document.id, []), key=lambda job: job.created_at, reverse=True)
@@ -539,7 +585,7 @@ def _copy_originals(
             parsed_relative = PurePosixPath("parsed") / f"{document.id}{parsed.suffix[:10]}"
             parsed_target = long_path(destination / Path(*parsed_relative.parts))
             parsed_target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(parsed, parsed_target)
+            _copy_bundle_file(parsed, parsed_target, stop=stop)
             record["parser_artifact"] = {"path": parsed_relative.as_posix(), "filename": parsed.name}
             assets = Path(assets_dir_for(str(parsed)))
             if assets.is_dir():
@@ -604,6 +650,14 @@ async def _run_export_step(
         raise
 
 
+async def _zip_digest(session: AsyncSession, transfer: OctxTransfer, path: Path) -> str:
+    stop = threading.Event()
+    digest = await _run_export_step(
+        session, transfer, "hashing", asyncio.to_thread(file_sha256, path, stop=stop), stop=stop,
+    )
+    return "sha256:" + digest
+
+
 async def execute_export(
     session: AsyncSession,
     transfer: OctxTransfer,
@@ -611,6 +665,7 @@ async def execute_export(
     storage: KnowledgeBundleStorage,
     runner: OctxRunner,
     engine_manager: Any,
+    source_lease: AbstractAsyncContextManager[None] | None = None,
     upload_dir: str | Path | None = None,
     attempt: int = 1,
 ) -> OctxTransfer:
@@ -621,20 +676,31 @@ async def execute_export(
     await _advance_export(session, transfer, OctxTransferStatus.QUEUED, OctxTransferStatus.EXPORTING)
     staging = storage.staging_dir(transfer.id)
     transfer.staging_key = f"staging/{transfer.id}"
-    try:
-        return await _build_export(
-            session, transfer, storage=storage, runner=runner, engine_manager=engine_manager,
-            upload_dir=upload_dir, attempt_dir=staging / f"export-{max(1, attempt)}",
-        )
-    except BaseException:
-        # Release the publication transaction before the separate lease session
-        # needs to write, especially with SQLite's single writer.
-        await session.rollback()
-        raise
-    finally:
-        # Only the worker owns the staging tree. A DELETE request can arrive while
-        # the snapshot, a child process or the ZIP writer still has open handles.
-        await remove_transfer_staging(storage.root, staging)
+    async with AsyncExitStack() as worker:
+        # Only the worker can remove staging after all file handles are closed.
+        worker.push_async_callback(remove_transfer_staging, storage.root, staging)
+        # Release SQLite's writer lock before the separate lease session writes.
+        await session.commit()
+        pending = transfer.checkpoint.get("pending_publication")
+        if pending:
+            # Finishing an immutable ZIP needs no source access. A crashed
+            # worker's source lease may still be alive during startup recovery.
+            artifact = storage.artifact_path(transfer.id)
+            if artifact.is_file() and await _zip_digest(session, transfer, artifact) == pending["digest"]:
+                await _advance_export(session, transfer, OctxTransferStatus.EXPORTING, OctxTransferStatus.PACKAGING)
+                return await _complete_export(session, transfer, storage=storage, temporary=None)
+            transfer.checkpoint = {k: v for k, v in transfer.checkpoint.items() if k != "pending_publication"}
+        if source_lease is not None:
+            await worker.enter_async_context(source_lease)
+        try:
+            return await _build_export(
+                session, transfer, storage=storage, runner=runner, engine_manager=engine_manager,
+                upload_dir=upload_dir, attempt_dir=staging / f"export-{max(1, attempt)}",
+            )
+        except BaseException:
+            # The lease must be released outside the publication transaction.
+            await session.rollback()
+            raise
 
 
 async def _build_export(
@@ -810,7 +876,6 @@ async def _build_export(
                 "source_id": source.id,
                 "slug": selection["slug"],
                 "knowledge_path": f"sources/{selection['slug']}/knowledge.octx",
-                "knowledge_sha256": "sha256:" + await asyncio.to_thread(file_sha256, knowledge_path),
                 "counts": counts,
                 "originals_included": include_originals,
             }
@@ -818,21 +883,13 @@ async def _build_export(
 
     _write_json(bundle_root / "metadata.json", {"version": BUNDLE_VERSION, "sources": metadata_sources})
     _write_json(bundle_root / "model-profiles.json", {"version": BUNDLE_VERSION, "sources": profile_sources})
-    files = []
-    all_files = await asyncio.to_thread(bundle_files, bundle_root)
-    last_check = time.monotonic()
-    for path, relative in all_files:
-        if time.monotonic() - last_check > 0.5:
-            await _ensure_transfer_active(session, transfer, stage="manifest")
-            last_check = time.monotonic()
-        if path.name != "bundle-manifest.json":
-            files.append(
-                {
-                    "path": relative,
-                    "sha256": await asyncio.to_thread(file_sha256, path),
-                    "size_bytes": path.stat().st_size,
-                }
-            )
+    stop = threading.Event()
+    all_files, files = await _run_export_step(
+        session, transfer, "manifest", asyncio.to_thread(_manifest_files, bundle_root, stop), stop=stop,
+    )
+    checksums = {file["path"]: file["sha256"] for file in files}
+    for item in manifest_sources:
+        item["knowledge_sha256"] = "sha256:" + checksums[item["knowledge_path"]]
     manifest = {
         "format": BUNDLE_FORMAT,
         "format_version": BUNDLE_VERSION,
@@ -887,31 +944,65 @@ async def _build_export(
     merge_checkpoint(transfer, progress_detail={"phase": "hashing"})
     await session.commit()
 
-    digest = "sha256:" + await asyncio.to_thread(file_sha256, temporary)
+    digest = await _zip_digest(session, transfer, temporary)
+    # Save the digest and final response data before the filesystem move. Only
+    # the READY transaction below exposes an artifact key to the download API.
+    merge_checkpoint(transfer, pending_publication={
+        "digest": digest, "version": BUNDLE_VERSION, "sources": metadata_sources,
+        "file_count": len(files), "warnings": warnings,
+    })
+    await session.commit()
+    return await _complete_export(session, transfer, storage=storage, temporary=temporary)
+
+
+async def _complete_export(
+    session: AsyncSession,
+    transfer: OctxTransfer,
+    *,
+    storage: KnowledgeBundleStorage,
+    temporary: Path | None,
+) -> OctxTransfer:
     # Reserve READY in this transaction before moving the ZIP. A simultaneous
     # cancel either wins first or observes READY only after publication commits.
     await _advance_export(session, transfer, OctxTransferStatus.PACKAGING, OctxTransferStatus.READY)
-    transfer.artifact_key = artifact_key_for(transfer.id)
+    checkpoint = dict(transfer.checkpoint)
+    pending = checkpoint.pop("pending_publication")
+    count = len(pending["sources"])
+    key = artifact_key_for(transfer.id)
+    transfer.artifact_key = key
     transfer.staging_key = None
-    transfer.package_digest = digest
-    transfer.package_version = BUNDLE_VERSION
+    transfer.package_digest = pending["digest"]
+    transfer.package_version = pending["version"]
     transfer.validation_report = {
         "valid": True,
         "format": BUNDLE_FORMAT,
-        "format_version": BUNDLE_VERSION,
-        "source_count": len(selections),
-        "file_count": len(files),
+        "format_version": pending["version"],
+        "source_count": count,
+        "file_count": pending["file_count"],
     }
-    transfer.warnings = warnings
+    transfer.warnings = pending["warnings"]
+    transfer.error = None
     transfer.progress = 1.0
-    merge_checkpoint(
-        transfer,
-        record_counts=total_counts,
-        bundle_metadata={"sources": metadata_sources},
-        progress_detail={"phase": "complete", "completed_sources": len(selections), "total_sources": len(selections)},
-    )
+    transfer.checkpoint = {
+        **checkpoint,
+        "bundle_metadata": {"sources": pending["sources"]},
+        "progress_detail": {"phase": "complete", "completed_sources": count, "total_sources": count},
+    }
     await session.flush()
-    storage.publish_artifact(temporary, transfer.id)
-    await session.commit()
-    await session.refresh(transfer)
+    if temporary is not None:
+        storage.publish_artifact(temporary, transfer.id)
+    try:
+        await session.commit()
+    except Exception as error:
+        # A broken connection can also mean the commit succeeded but its
+        # acknowledgement was lost. Never undo a durable READY publication.
+        await session.rollback()
+        await session.refresh(transfer)
+        if (
+            transfer.status is not OctxTransferStatus.READY or transfer.artifact_key != key
+            or transfer.package_digest != pending["digest"]
+        ):
+            raise ServiceUnavailableError("knowledge bundle publication commit failed") from error
+    else:
+        await session.refresh(transfer)
     return transfer

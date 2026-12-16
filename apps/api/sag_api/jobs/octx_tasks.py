@@ -120,21 +120,22 @@ async def _export_knowledge_bundle(session: AsyncSession, job: Job, transfer: Oc
     transfer_id, job_id, attempt = transfer.id, job.id, max(1, job.attempts)
     source_ids = [str(item["source_id"]) for item in (transfer.checkpoint or {}).get("sources") or []]
     try:
-        async with acquire_transfer_operation_lease(
+        source_lease = acquire_transfer_operation_lease(
             SessionLocal,
             [f"source:{source_id}" for source_id in source_ids],
             owner=f"{transfer_id}:{job_id}",
             drain_source_ids=source_ids,
             check_active=lambda: _ensure_transfer_active(session, transfer, stage="waiting_for_sources"),
-        ):
-            await execute_export(
-                session,
-                transfer,
-                storage=default_knowledge_bundle_storage(),
-                runner=OctxRunner(settings),
-                engine_manager=engine_manager,
-                attempt=attempt,
-            )
+        )
+        await execute_export(
+            session,
+            transfer,
+            storage=default_knowledge_bundle_storage(),
+            runner=OctxRunner(settings),
+            engine_manager=engine_manager,
+            source_lease=source_lease,
+            attempt=attempt,
+        )
     except Exception as error:
         await _record_transfer_error(
             session,

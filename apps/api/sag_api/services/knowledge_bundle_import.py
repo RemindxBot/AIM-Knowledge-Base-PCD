@@ -58,7 +58,7 @@ from sag_api.services.knowledge_bundle_export import (
 )
 from sag_api.services.octx_checkpoint import merge_checkpoint
 from sag_api.services.octx_gc_service import delete_source_partition
-from sag_api.services.octx_transfer_common import _create_job
+from sag_api.services.octx_transfer_common import _claim_pending_decision, _create_job
 
 if TYPE_CHECKING:
     from sag_api.jobs import JobQueue
@@ -504,6 +504,7 @@ async def submit_import_decision(
         or claims.highest_version != BUNDLE_VERSION
     ):
         raise ConflictError("knowledge bundle import decision does not match this upload")
+    await _claim_pending_decision(session, transfer)
     if action == "cancel":
         transition_transfer(transfer, OctxTransferStatus.CANCELLED)
         transfer.cancellation_requested = True

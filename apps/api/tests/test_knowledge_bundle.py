@@ -5,6 +5,7 @@ import errno
 import hashlib
 import json
 import os
+import threading
 import uuid
 import zipfile
 from contextlib import asynccontextmanager
@@ -188,6 +189,25 @@ class ExportEngine:
     @asynccontextmanager
     async def maintenance(self, *_args, **_kwargs):
         yield
+
+
+@pytest.fixture
+def export_worker(bundle_sessions, tmp_path, monkeypatch):
+    from sag_api.jobs import octx_tasks
+    from sag_api.sag.octx_snapshot import SnapshotStats
+    from sag_api.services import knowledge_bundle_export as service
+
+    async def snapshot(*_args, **_kwargs):
+        return SnapshotStats(counts={"documents": 1}, vector_roles=frozenset())
+
+    storage = service.KnowledgeBundleStorage(tmp_path / "octx", max_upload_bytes=1024)
+    runner = SnapshotRunner()
+    monkeypatch.setattr(service, "export_snapshot", snapshot)
+    monkeypatch.setattr(service, "default_knowledge_bundle_storage", lambda: storage)
+    monkeypatch.setattr(service.settings, "upload_dir", str(tmp_path / "uploads"))
+    monkeypatch.setattr(octx_tasks, "SessionLocal", bundle_sessions)
+    monkeypatch.setattr(octx_tasks, "OctxRunner", lambda _: runner)
+    return storage, runner
 
 
 @pytest.mark.parametrize("size", [0, 3, 1024 * 1024 + 17])
@@ -441,6 +461,190 @@ async def test_export_stops_and_removes_only_its_staging(bundle_sessions, tmp_pa
         assert not storage.resolve_key(service.artifact_key_for(transfer_id)).exists()
         assert original.read_bytes() == b"PDF!"
         assert sibling.read_bytes() == b"keep"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["commit", "crash", "corrupt", "lost_ack", "exhausted"])
+async def test_export_recovers_move_before_commit(bundle_sessions, export_worker, tmp_path, monkeypatch, fault):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy.exc import OperationalError
+
+    from sag_api.core.config import settings
+    from sag_api.core.errors import ServiceUnavailableError
+    from sag_api.db.models import Job, OctxOperationLease, OctxTransfer
+    from sag_api.enums import JobStatus, OctxTransferStatus
+    from sag_api.jobs.octx_tasks import export_octx
+    from sag_api.services import knowledge_bundle_export as service
+    from sag_api.services.octx_gc_service import gc_expired_transfers, schedule_transfer_gc
+    from sag_api.services.octx_recovery_service import recover_octx_state
+
+    storage, runner = export_worker
+    async with bundle_sessions() as session:
+        source, ready, _ = await _source_with_documents(session, tmp_path)
+        original = Path(ready.storage_path)
+        queue = Queue()
+        transfer = await service.create_export_transfer(
+            session, source_ids=[source.id], all_sources=False, include_originals=True,
+            include_vectors=False, job_queue=queue,
+        )
+        transfer_id = transfer.id
+        key = service.artifact_key_for(transfer_id)
+        artifact = storage.resolve_key(key)
+        job = await session.get(Job, queue.ids[0])
+        job.status = JobStatus.RUNNING
+        job.attempts = settings.job_max_attempts if fault == "exhausted" else 1
+        await session.commit()
+        commit = session.commit
+        moved_digest = None
+
+        async def fail_after_move():
+            nonlocal moved_digest
+            if moved_digest is None and artifact.is_file():
+                moved_digest = "sha256:" + service.file_sha256(artifact)
+                if fault == "crash":
+                    raise asyncio.CancelledError
+                if fault == "lost_ack":
+                    await commit()
+                raise OperationalError("commit", {}, OSError("connection lost"))
+            await commit()
+
+        monkeypatch.setattr(session, "commit", fail_after_move)
+        if fault == "lost_ack":
+            await export_octx(session, job, engine_manager=ExportEngine())
+        else:
+            with pytest.raises(asyncio.CancelledError if fault == "crash" else ServiceUnavailableError):
+                await export_octx(session, job, engine_manager=ExportEngine())
+        assert moved_digest is not None
+
+    async with bundle_sessions() as session:
+        transfer = await session.get(OctxTransfer, transfer_id)
+        if fault == "exhausted":
+            assert transfer.status is OctxTransferStatus.FAILED
+            transfer.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            assert await schedule_transfer_gc(session) is not None
+            result = await gc_expired_transfers(session, storage=storage)
+            assert result["artifacts"] == 1 and not artifact.exists()
+            assert transfer.artifact_key is None and transfer.staging_key is None
+            return
+        if fault == "crash":
+            assert transfer.status is OctxTransferStatus.PACKAGING
+            # A process exit skips the worker's lease cleanup. The recovered
+            # ZIP must be usable even before that lease times out.
+            now = datetime.now(UTC)
+            session.add(OctxOperationLease(
+                resource_key=f"source:{transfer.target_source_id}", owner_token=f"{transfer_id}:{queue.ids[0]}:old",
+                heartbeat_at=now, expires_at=now + timedelta(minutes=1),
+            ))
+            await session.commit()
+            assert (await recover_octx_state(session))["requeued"] == 1
+        if fault != "lost_ack":
+            assert transfer.status is OctxTransferStatus.QUEUED
+            assert transfer.artifact_key is None
+            if fault == "corrupt":
+                artifact.chmod(0o600)
+                artifact.write_bytes(b"wrong archive")
+                artifact.chmod(0o400)
+            job = await session.get(Job, queue.ids[0])
+            job.attempts += 1
+            await session.commit()
+            await export_octx(session, job, engine_manager=ExportEngine())
+
+        assert transfer.status is OctxTransferStatus.READY and transfer.error is None
+        assert transfer.artifact_key == key
+        assert transfer.package_digest == "sha256:" + service.file_sha256(artifact)
+        assert transfer.validation_report["source_count"] == 1
+        assert transfer.checkpoint["bundle_metadata"]["sources"][0]["name"] == "Flight Manual"
+        assert len(runner.build_calls) == (2 if fault == "corrupt" else 1)
+        if fault != "corrupt":
+            assert transfer.package_digest == moved_digest
+        assert zipfile.is_zipfile(artifact) and not storage.staging_dir(transfer_id).exists()
+        assert original.read_bytes() == b"PDF!"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["original", "parsed", "asset", "manifest", "zip"])
+async def test_cancel_during_large_file_io_stops_after_current_block(
+    bundle_sessions, export_worker, tmp_path, monkeypatch, stage,
+):
+    from sag_api.db.models import Job, OctxOperationLease, OctxTransfer
+    from sag_api.enums import OctxTransferStatus
+    from sag_api.jobs.octx_tasks import export_octx
+    from sag_api.services import knowledge_bundle_export as service
+
+    storage, _ = export_worker
+    async with bundle_sessions() as session:
+        source, ready, _ = await _source_with_documents(session, tmp_path)
+        original = Path(ready.storage_path)
+        large_file = original
+        if stage == "parsed":
+            large_file = next(original.parent.glob("*.parsed.*.md"))
+        elif stage == "asset":
+            large_file = next(original.parent.rglob("page.png"))
+        contents = os.urandom(2 * 1024 * 1024 + 17)
+        large_file.write_bytes(contents)
+        queue = Queue()
+        transfer = await service.create_export_transfer(
+            session, source_ids=[source.id], all_sources=False, include_originals=True,
+            include_vectors=False, job_queue=queue, requested_by_user_id="owner",
+        )
+        transfer_id, lease_key = transfer.id, f"source:{source.id}"
+        job = await session.get(Job, queue.ids[0])
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        resume = threading.Event()
+        reads = []
+        open_path = Path.open
+        run_step = service._run_export_step
+        stop = None
+
+        async def observe_step(*args, **kwargs):
+            nonlocal stop
+            stop = kwargs.get("stop")
+            return await run_step(*args, **kwargs)
+
+        def block_first_read(path, mode="r", *args, **kwargs):
+            stream = open_path(path, mode, *args, **kwargs)
+            if mode == "rb" and (
+                (stage in {"original", "parsed", "asset"} and path.name == large_file.name)
+                or (stage == "manifest" and path.parent.name == "raw")
+                or (stage == "zip" and path.suffix == ".zip")
+            ):
+                read = stream.read
+
+                def blocked(size=-1):
+                    block = read(size)
+                    reads.append(len(block))
+                    if len(reads) == 1:
+                        loop.call_soon_threadsafe(started.set)
+                        assert resume.wait(timeout=5)
+                    return block
+
+                stream.read = blocked
+            return stream
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "open", block_first_read)
+            patch.setattr(service, "_run_export_step", observe_step)
+            task = asyncio.create_task(export_octx(session, job, engine_manager=ExportEngine()))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                async with bundle_sessions() as client:
+                    current = await client.get(OctxTransfer, transfer_id)
+                    await service.cancel_export_transfer(client, current, user_id="owner")
+                    assert await client.get(OctxOperationLease, lease_key) is not None
+                assert stop is not None and await asyncio.to_thread(stop.wait, 3)
+            finally:
+                resume.set()
+                await asyncio.wait_for(task, timeout=5)
+
+        await session.refresh(transfer)
+        assert transfer.status is OctxTransferStatus.CANCELLED
+        assert reads == [1024 * 1024]
+        assert await session.get(OctxOperationLease, lease_key) is None
+        assert not storage.staging_dir(transfer_id).exists()
+        assert not storage.resolve_key(service.artifact_key_for(transfer_id)).exists()
+        assert large_file.read_bytes() == contents
 
 
 @pytest.mark.asyncio
@@ -1327,14 +1531,17 @@ async def test_real_octx_bundle_round_trip_preflight_matches_vector_execution(
 
 
 @pytest.mark.asyncio
-async def test_update_import_binds_existing_source_to_job(bundle_sessions, monkeypatch):
+@pytest.mark.parametrize("expired_by_gc", [False, True])
+async def test_update_import_binds_existing_source_to_job(bundle_sessions, monkeypatch, expired_by_gc):
     from datetime import UTC, datetime, timedelta
 
+    from sag_api.core.errors import ConflictError
     from sag_api.db.base import new_id
     from sag_api.db.models import Job, OctxTransfer, Source
     from sag_api.enums import OctxTransferDirection, OctxTransferStatus
     from sag_api.octx.decision_token import DecisionTokenClaims, issue_decision_token
     from sag_api.services import knowledge_bundle_import as import_service
+    from sag_api.services.octx_gc_service import schedule_transfer_gc
 
     monkeypatch.setattr(import_service.settings, "secret_key", "test-secret-0123456789abcdef0123456789")
     async with bundle_sessions() as session:
@@ -1369,6 +1576,21 @@ async def test_update_import_binds_existing_source_to_job(bundle_sessions, monke
             secret=import_service.settings.secret_key,
         )
         queue = Queue()
+        if expired_by_gc:
+            # This client still has DECISION_REQUIRED cached when another writer expires the upload.
+            async with bundle_sessions() as sweeper:
+                current = await sweeper.get(OctxTransfer, transfer.id)
+                current.decision_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+                await schedule_transfer_gc(sweeper)
+                await sweeper.commit()
+            with pytest.raises(ConflictError):
+                await import_service.submit_import_decision(
+                    session, transfer.id, action="update", decision_token=token, job_queue=queue,
+                )
+            assert queue.ids == []
+            await session.refresh(transfer)
+            assert transfer.status is OctxTransferStatus.EXPIRED
+            return
 
         await import_service.submit_import_decision(
             session,

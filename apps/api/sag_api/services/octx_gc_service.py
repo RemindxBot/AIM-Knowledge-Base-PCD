@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import ColumnElement, and_, delete, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -201,17 +201,47 @@ async def gc_installation(
     return {"documents": len(documents), "partitions": 1}
 
 
+def _expired_transfer(now: datetime) -> ColumnElement[bool]:
+    # Decision tokens can expire well before the general transfer TTL.
+    return and_(
+        OctxTransfer.status.in_(_TERMINAL_TRANSFER_STATUSES),
+        or_(OctxTransfer.status == OctxTransferStatus.EXPIRED, OctxTransfer.expires_at <= now),
+    )
+
+
+def _unpublished_bundle() -> ColumnElement[bool]:
+    from sag_api.services.knowledge_bundle_export import TRANSFER_KIND
+
+    # Older sweeps could clear staging_key without noticing a moved ZIP.
+    return and_(
+        OctxTransfer.direction == OctxTransferDirection.EXPORT,
+        OctxTransfer.status != OctxTransferStatus.READY,
+        OctxTransfer.artifact_key.is_(None),
+        OctxTransfer.checkpoint["transfer_kind"].as_string() == TRANSFER_KIND,
+        OctxTransfer.checkpoint["artifact_gc_complete"].as_boolean().is_not(True),
+    )
+
+
 async def schedule_transfer_gc(session: AsyncSession) -> Job | None:
     """Queue at most one sweep, without running startup recovery on live jobs."""
     from sag_api.services.knowledge_bundle_export import ARTIFACT_PREFIX
 
+    now = datetime.now(UTC)
+    await session.execute(
+        update(OctxTransfer)
+        .where(
+            OctxTransfer.status == OctxTransferStatus.DECISION_REQUIRED,
+            OctxTransfer.decision_expires_at <= now,
+        )
+        .values(status=OctxTransferStatus.EXPIRED)
+    )
     expired = await session.scalar(
         select(OctxTransfer.id).where(
-            OctxTransfer.status.in_(_TERMINAL_TRANSFER_STATUSES),
-            OctxTransfer.expires_at <= datetime.now(UTC),
+            _expired_transfer(now),
             or_(
                 OctxTransfer.staging_key.is_not(None),
                 OctxTransfer.artifact_key.like(f"{ARTIFACT_PREFIX}%"),
+                _unpublished_bundle(),
             ),
         ).limit(1)
     )
@@ -250,27 +280,19 @@ async def gc_expired_transfers(
     from sag_api.services.knowledge_bundle_export import artifact_key_for, long_path
 
     now = datetime.now(UTC)
-    transfers = (
-        (
-            await session.execute(
-                select(OctxTransfer).options(
-                    load_only(
-                        OctxTransfer.id, OctxTransfer.direction, OctxTransfer.staging_key,
-                        OctxTransfer.input_signature, OctxTransfer.artifact_key,
-                    )
-                ).where(
-                    OctxTransfer.status.in_(_TERMINAL_TRANSFER_STATUSES),
-                    OctxTransfer.expires_at.is_not(None),
-                    OctxTransfer.expires_at <= now,
-                )
+    transfers = await session.execute(
+        select(OctxTransfer, _unpublished_bundle())
+        .options(
+            load_only(
+                OctxTransfer.id, OctxTransfer.direction, OctxTransfer.staging_key,
+                OctxTransfer.input_signature, OctxTransfer.artifact_key,
             )
         )
-        .scalars()
-        .all()
+        .where(_expired_transfer(now))
     )
     removed = 0
     artifacts = 0
-    for transfer in transfers:
+    for transfer, unpublished in transfers:
         try:
             directory = storage.staging_dir(transfer.id)
         except ValueError:
@@ -285,14 +307,18 @@ async def gc_expired_transfers(
             removed += int(result)
             transfer.staging_key = None
             transfer.input_signature = None
-        artifact_key = transfer.artifact_key
-        if transfer.direction is not OctxTransferDirection.EXPORT or artifact_key != artifact_key_for(transfer.id):
+        if transfer.direction is not OctxTransferDirection.EXPORT:
+            continue
+        # A move can survive a rolled-back READY transaction. Only a bundle
+        # export owns this exact path, never an imported or shared release.
+        artifact_key = artifact_key_for(transfer.id)
+        if transfer.artifact_key != artifact_key and not unpublished:
             continue
         try:
             artifact = storage.resolve_key(artifact_key)
             if artifact != storage.root / artifact_key or artifact.is_dir():
                 raise ValueError("unexpected knowledge bundle artifact path")
-            await asyncio.to_thread(remove_path_strict, long_path(artifact))
+            deleted = await asyncio.to_thread(remove_path_strict, long_path(artifact))
         except (OSError, ValueError, RuntimeError):
             logger.warning(
                 "failed to remove knowledge bundle artifact transfer=%s", transfer.id, exc_info=True
@@ -303,6 +329,11 @@ async def gc_expired_transfers(
         except OSError:
             pass
         transfer.artifact_key = None
-        artifacts += 1
+        if unpublished:
+            await session.refresh(transfer, attribute_names=["checkpoint"])
+            checkpoint = dict(transfer.checkpoint)
+            checkpoint.pop("pending_publication", None)
+            transfer.checkpoint = {**checkpoint, "artifact_gc_complete": True}
+        artifacts += int(deleted)
     await session.commit()
     return {"transfers": removed, "artifacts": artifacts}
