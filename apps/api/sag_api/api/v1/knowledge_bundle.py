@@ -18,6 +18,7 @@ from sag_api.schemas.knowledge_bundle import (
     KnowledgeBundleTransferOut,
 )
 from sag_api.services.knowledge_bundle_export import (
+    cancel_export_transfer,
     create_export_transfer,
     default_knowledge_bundle_storage,
     is_knowledge_bundle_transfer,
@@ -63,6 +64,17 @@ async def get_transfer(
     session: AsyncSession = Depends(get_session),
 ) -> KnowledgeBundleTransferOut:
     return KnowledgeBundleTransferOut.from_transfer(await _transfer(session, transfer_id))
+
+
+@router.delete("/exports/{transfer_id}", response_model=KnowledgeBundleTransferOut)
+async def cancel_export(
+    transfer_id: str,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> KnowledgeBundleTransferOut:
+    transfer = await _transfer(session, transfer_id)
+    cancelled = await cancel_export_transfer(session, transfer, user_id=user.id)
+    return KnowledgeBundleTransferOut.from_transfer(cancelled)
 
 
 @router.get("/exports/{transfer_id}/artifact")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import errno
 import hashlib
 import json
@@ -331,6 +332,8 @@ async def test_export_freezes_ready_documents_and_writes_safe_portable_bundle(bu
             upload_dir=tmp_path / "uploads",
         )
         assert transfer.status is OctxTransferStatus.READY
+        assert not storage.staging_dir(transfer.id).exists()
+        assert Path(ready.storage_path).read_bytes() == b"PDF!"
         artifact = storage.resolve_key(transfer.artifact_key)
         assert artifact.name.startswith("knowledge-bundle-")
         assert artifact.suffix == ".zip"
@@ -362,6 +365,82 @@ async def test_export_freezes_ready_documents_and_writes_safe_portable_bundle(bu
         assert manifest["sources"][0]["counts"]["documents"] == 1
         assert snapshot_documents == [ready]
         assert engine.vector_calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["snapshot", "build", "publish", "failure"])
+async def test_export_stops_and_removes_only_its_staging(bundle_sessions, tmp_path, monkeypatch, phase):
+    from sag_api.core.errors import ConflictError, ForbiddenError
+    from sag_api.db.models import OctxTransfer
+    from sag_api.enums import OctxTransferStatus
+    from sag_api.sag.octx_snapshot import SnapshotStats
+    from sag_api.services import knowledge_bundle_export as service
+
+    storage = service.KnowledgeBundleStorage(tmp_path / "octx", max_upload_bytes=1024)
+    sibling = storage.staging_dir("separate-import") / "input.zip"
+    sibling.parent.mkdir(parents=True)
+    sibling.write_bytes(b"keep")
+    async with bundle_sessions() as session:
+        source, ready, _ = await _source_with_documents(session, tmp_path)
+        original = Path(ready.storage_path)
+        transfer = await service.create_export_transfer(
+            session, source_ids=[source.id], all_sources=False, include_originals=True,
+            include_vectors=False, job_queue=Queue(), requested_by_user_id="owner",
+        )
+        transfer_id = transfer.id
+
+        async def cancel():
+            async with bundle_sessions() as client:
+                current = await client.get(OctxTransfer, transfer_id)
+                with pytest.raises(ForbiddenError):
+                    await service.cancel_export_transfer(client, current, user_id="other")
+                await service.cancel_export_transfer(client, current, user_id="owner")
+
+        async def snapshot(_source, documents, workspace, **kwargs):
+            workspace.mkdir()
+            (workspace / "partial").write_bytes(b"partial")
+            if phase == "failure":
+                raise OSError("snapshot failed")
+            if phase == "snapshot":
+                await cancel()
+                await kwargs["on_progress"]({"phase": "snapshot", "completed": 1, "total": 1})
+                pytest.fail("snapshot did not stop at its progress checkpoint")
+            kwargs["producer_state_path"].write_text(json.dumps({
+                "mappings": {f"document:{documents[0].sag_source_id}": _exchange_id()},
+            }))
+            return SnapshotStats(counts={"documents": 1}, vector_roles=frozenset())
+
+        async def blocked_build(request):
+            await cancel()
+            await asyncio.Event().wait()
+
+        advance = service._advance_export
+
+        async def cancel_before_publish(session, transfer, expected, target):
+            if target is OctxTransferStatus.READY:
+                await cancel()
+            await advance(session, transfer, expected, target)
+
+        runner = SnapshotRunner()
+        monkeypatch.setattr(service, "export_snapshot", snapshot)
+        if phase == "build":
+            monkeypatch.setattr(runner, "build_package", blocked_build)
+        if phase == "publish":
+            monkeypatch.setattr(service, "_advance_export", cancel_before_publish)
+        with pytest.raises(OSError if phase == "failure" else ConflictError, match="failed|cancelled"):
+            await asyncio.wait_for(service.execute_export(
+                session, transfer, storage=storage, runner=runner, engine_manager=ExportEngine(),
+                upload_dir=tmp_path / "uploads",
+            ), timeout=5)
+
+        await session.refresh(transfer)
+        if phase != "failure":
+            assert transfer.status is OctxTransferStatus.CANCELLED
+            assert transfer.cancellation_requested
+        assert not storage.staging_dir(transfer_id).exists()
+        assert not storage.resolve_key(service.artifact_key_for(transfer_id)).exists()
+        assert original.read_bytes() == b"PDF!"
+        assert sibling.read_bytes() == b"keep"
 
 
 @pytest.mark.asyncio
@@ -1424,6 +1503,12 @@ async def test_knowledge_bundle_rest_endpoints(bundle_sessions, tmp_path, monkey
                 assert status.json()["transfer_id"] == export_id
                 assert status.json()["source_ids"] == [source.id]
 
+                for _ in range(2):
+                    cancelled = await client.delete(f"/api/v1/knowledge-bundle/exports/{export_id}")
+                    assert cancelled.status_code == 200
+                    assert cancelled.json()["status"] == "cancelled"
+                assert (await session.get(OctxTransfer, export_id)).cancellation_requested
+
                 imported = await client.post(
                     "/api/v1/knowledge-bundle/imports",
                     files={"file": ("knowledge-bundle-api.zip", b"staged-zip", "application/zip")},
@@ -1431,6 +1516,10 @@ async def test_knowledge_bundle_rest_endpoints(bundle_sessions, tmp_path, monkey
                 assert imported.status_code == 202
                 assert imported.json()["status"] == "validating"
                 assert imported.json()["direction"] == "import"
+                wrong_direction = await client.delete(
+                    f"/api/v1/knowledge-bundle/exports/{imported.json()['transfer_id']}"
+                )
+                assert wrong_direction.status_code == 404
 
                 artifact_transfer = OctxTransfer(
                     direction=OctxTransferDirection.EXPORT,
@@ -1446,6 +1535,8 @@ async def test_knowledge_bundle_rest_endpoints(bundle_sessions, tmp_path, monkey
                 artifact_transfer.package_digest = "sha256:" + "d" * 64
                 await session.commit()
 
+                finished = await client.delete(f"/api/v1/knowledge-bundle/exports/{artifact_transfer.id}")
+                assert finished.status_code == 409
                 downloaded = await client.get(
                     f"/api/v1/knowledge-bundle/exports/{artifact_transfer.id}/artifact"
                 )
@@ -1531,6 +1622,13 @@ async def test_gc_expired_transfers_removes_knowledge_bundle_artifact(bundle_ses
         expires_at=datetime.now(UTC) + timedelta(hours=1),
     )
     active.artifact_key = f"knowledge-bundles/artifacts/{active.id}/knowledge-bundle-{active.id}.zip"
+    mismatched = OctxTransfer(
+        id=new_id(),
+        direction=OctxTransferDirection.EXPORT,
+        status=OctxTransferStatus.FAILED,
+        expires_at=expired.expires_at,
+        artifact_key=active.artifact_key,
+    )
     release = OctxTransfer(
         id=new_id(),
         direction=OctxTransferDirection.EXPORT,
@@ -1544,7 +1642,7 @@ async def test_gc_expired_transfers_removes_knowledge_bundle_artifact(bundle_ses
         target.write_bytes(b"zip")
 
     async with bundle_sessions() as session:
-        session.add_all([expired, active, release])
+        session.add_all([expired, active, release, mismatched])
         await session.commit()
 
         await gc_expired_transfers(session, storage=storage)

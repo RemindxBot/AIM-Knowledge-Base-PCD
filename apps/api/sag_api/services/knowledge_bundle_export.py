@@ -1,26 +1,29 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import os
 import re
 import shutil
+import threading
+import time
 import unicodedata
 import uuid
 import zipfile
+from collections.abc import Coroutine
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from fastapi import UploadFile
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sag_api.core.config import settings
-from sag_api.core.errors import ConflictError, NotFoundError, ValidationError
+from sag_api.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from sag_api.db.models import Document, Job, OctxTransfer, Source
-from sag_api.db.models.octx import transition_transfer
 from sag_api.enums import (
     DocumentStatus,
     JobType,
@@ -34,13 +37,15 @@ from sag_api.sag.octx_importer import extraction_model_metadata
 from sag_api.sag.octx_snapshot import export_snapshot
 from sag_api.sag.octx_vector_protocol import configured_embedding_identity
 from sag_api.services.octx_checkpoint import merge_checkpoint
-from sag_api.services.octx_transfer_common import _create_job
+from sag_api.services.octx_gc_service import remove_transfer_staging
+from sag_api.services.octx_transfer_common import _create_job, _ensure_transfer_active
 
 if TYPE_CHECKING:
     from sag_api.jobs import JobQueue
     from sag_api.octx.runner import OctxRunner
 
 logger = logging.getLogger(__name__)
+_T = TypeVar("_T")
 
 BUNDLE_FORMAT = "knowledge-bundle"
 BUNDLE_VERSION = "1.0"
@@ -64,6 +69,10 @@ _SENSITIVE_KEY_TOKENS = (
 
 def is_knowledge_bundle_transfer(transfer: OctxTransfer) -> bool:
     return (transfer.checkpoint or {}).get("transfer_kind") == TRANSFER_KIND
+
+
+def artifact_key_for(transfer_id: str) -> str:
+    return f"{ARTIFACT_PREFIX}{transfer_id}/knowledge-bundle-{transfer_id}.zip"
 
 
 def sanitize_config(value: Any) -> Any:
@@ -209,12 +218,11 @@ class KnowledgeBundleStorage:
             raise
 
     def publish_artifact(self, temporary: Path, transfer_id: str) -> str:
-        filename = f"knowledge-bundle-{self._component(transfer_id)}.zip"
-        key = f"{ARTIFACT_PREFIX}{self._component(transfer_id)}/{filename}"
+        key = artifact_key_for(self._component(transfer_id))
         target = self.resolve_key(key)
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temporary.chmod(0o400)
         os.replace(temporary, target)
-        target.chmod(0o400)
         return key
 
 
@@ -343,6 +351,51 @@ async def create_export_transfer(
     return transfer
 
 
+async def cancel_export_transfer(
+    session: AsyncSession, transfer: OctxTransfer, *, user_id: str
+) -> OctxTransfer:
+    if not is_knowledge_bundle_transfer(transfer) or transfer.direction is not OctxTransferDirection.EXPORT:
+        raise NotFoundError("knowledge bundle export not found")
+    owner = transfer.checkpoint.get("requested_by_user_id")
+    if owner and owner != user_id:
+        raise ForbiddenError("only the requester can cancel this export")
+    await session.execute(
+        update(OctxTransfer)
+        .where(
+            OctxTransfer.id == transfer.id,
+            OctxTransfer.status.in_([
+                OctxTransferStatus.QUEUED, OctxTransferStatus.EXPORTING, OctxTransferStatus.PACKAGING,
+            ]),
+        )
+        .values(status=OctxTransferStatus.CANCELLED, cancellation_requested=True)
+    )
+    await session.commit()
+    await session.refresh(transfer)
+    if transfer.status is not OctxTransferStatus.CANCELLED:
+        raise ConflictError("knowledge bundle export already finished")
+    return transfer
+
+
+async def _advance_export(
+    session: AsyncSession, transfer: OctxTransfer, expected: OctxTransferStatus, target: OctxTransferStatus
+) -> None:
+    """Serialize each phase change with cancellation, including the final ZIP publication."""
+    changed = await session.execute(
+        update(OctxTransfer)
+        .where(
+            OctxTransfer.id == transfer.id,
+            OctxTransfer.status == expected,
+            OctxTransfer.cancellation_requested.is_(False),
+        )
+        .values(status=target)
+    )
+    if changed.rowcount != 1:
+        await session.rollback()
+        await session.refresh(transfer)
+        await _ensure_transfer_active(session, transfer, stage=target.value)
+        raise ConflictError("knowledge bundle export state changed")
+
+
 def _embedding_profile(
     source: Source,
     documents: list[Document],
@@ -443,7 +496,13 @@ def _copy_originals(
     *,
     source_root: Path,
     destination: Path,
+    stop: threading.Event | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    def copy_asset(src, dst):
+        if stop and stop.is_set():
+            raise ConflictError("export cancelled during asset copy")
+        return shutil.copy2(src, dst)
+
     originals: dict[str, dict[str, Any]] = {}
     warnings: list[dict[str, Any]] = []
     jobs_by_document: dict[str, list[Job]] = {}
@@ -451,6 +510,8 @@ def _copy_originals(
         if job.document_id:
             jobs_by_document.setdefault(job.document_id, []).append(job)
     for document in documents:
+        if stop and stop.is_set():
+            break
         raw = _safe_source_file(Path(document.storage_path), source_root)
         if raw is None:
             warnings.append({"document_id": document.id, "code": "original_missing"})
@@ -484,7 +545,7 @@ def _copy_originals(
             if assets.is_dir():
                 assets_relative = PurePosixPath("assets") / document.id
                 assets_target = long_path(destination / Path(*assets_relative.parts))
-                shutil.copytree(assets, assets_target)
+                shutil.copytree(assets, assets_target, copy_function=copy_asset)
                 record["parser_artifact"]["assets_path"] = assets_relative.as_posix()
                 record["parser_artifact"]["assets_filename"] = assets.name
             break
@@ -503,6 +564,7 @@ def _snapshot_progress_callback(
     state = {"value": float(transfer.progress or 0)}
 
     async def save_progress(detail: dict[str, Any]) -> None:
+        await _ensure_transfer_active(session, transfer, stage="snapshot")
         completed = int(detail.get("completed") or 0)
         total = max(1, int(detail.get("total") or 0))
         fraction = 1.0 if detail.get("phase") == "snapshot_complete" else min(1.0, completed / total)
@@ -513,6 +575,33 @@ def _snapshot_progress_callback(
         await session.commit()
 
     return save_progress
+
+
+async def _run_export_step(
+    session: AsyncSession,
+    transfer: OctxTransfer,
+    stage: str,
+    work: Coroutine[Any, Any, _T],
+    *,
+    stop: threading.Event | None = None,
+) -> _T:
+    """Check durable cancellation while a worker or file copy owns the staging tree."""
+    task = asyncio.create_task(work)
+    try:
+        while not task.done():
+            done, _ = await asyncio.wait({task}, timeout=0.5)
+            if not done:
+                await _ensure_transfer_active(session, transfer, stage=stage)
+        result = await task
+        await _ensure_transfer_active(session, transfer, stage=stage)
+        return result
+    except BaseException:
+        if stop is not None:
+            stop.set()
+        else:
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise
 
 
 async def execute_export(
@@ -529,18 +618,45 @@ async def execute_export(
         raise ValidationError("not a knowledge bundle export transfer")
     if transfer.status is not OctxTransferStatus.QUEUED:
         raise ValidationError("knowledge bundle export transfer is not queued")
+    await _advance_export(session, transfer, OctxTransferStatus.QUEUED, OctxTransferStatus.EXPORTING)
+    staging = storage.staging_dir(transfer.id)
+    transfer.staging_key = f"staging/{transfer.id}"
+    try:
+        return await _build_export(
+            session, transfer, storage=storage, runner=runner, engine_manager=engine_manager,
+            upload_dir=upload_dir, attempt_dir=staging / f"export-{max(1, attempt)}",
+        )
+    except BaseException:
+        # Release the publication transaction before the separate lease session
+        # needs to write, especially with SQLite's single writer.
+        await session.rollback()
+        raise
+    finally:
+        # Only the worker owns the staging tree. A DELETE request can arrive while
+        # the snapshot, a child process or the ZIP writer still has open handles.
+        await remove_transfer_staging(storage.root, staging)
+
+
+async def _build_export(
+    session: AsyncSession,
+    transfer: OctxTransfer,
+    *,
+    storage: KnowledgeBundleStorage,
+    runner: OctxRunner,
+    engine_manager: Any,
+    upload_dir: str | Path | None,
+    attempt_dir: Path,
+) -> OctxTransfer:
     checkpoint = dict(transfer.checkpoint or {})
     selections = list(checkpoint.get("sources") or [])
     include_vectors = bool(checkpoint.get("include_vectors", True))
     include_originals = bool(checkpoint.get("include_originals", True))
-    transition_transfer(transfer, OctxTransferStatus.EXPORTING)
     transfer.progress = 0.02
     merge_checkpoint(
         transfer, progress_detail={"phase": "snapshot", "completed_sources": 0, "total_sources": len(selections)}
     )
     await session.commit()
 
-    attempt_dir = storage.staging_dir(transfer.id) / f"export-{max(1, attempt)}"
     attempt_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
     snapshots = attempt_dir / "snapshots"
     snapshots.mkdir(mode=0o700)
@@ -554,6 +670,7 @@ async def execute_export(
     upload_root = Path(upload_dir or settings.upload_dir)
 
     for index, selection in enumerate(selections):
+        await _ensure_transfer_active(session, transfer, stage="before_snapshot")
         source = await session.get(Source, selection["source_id"])
         if source is None or source.is_deleting:
             raise ConflictError("an export source is no longer available")
@@ -597,19 +714,19 @@ async def execute_export(
                 vector_identity=_embedding_profile(source, selected_documents) if include_vectors else None,
                 on_progress=save_progress,
             )
+        await _ensure_transfer_active(session, transfer, stage="after_snapshot")
         knowledge_path = bundle_root / "sources" / selection["slug"] / "knowledge.octx"
-        await runner.build_package(
-            BuildPackageRequest(
-                workspace=snapshot_workspace,
-                output=knowledge_path,
-                name=source.name,
-                version="1.0.0",
-                capabilities={
-                    "sag-structured": "0.1",
-                    **({"vectors": "0.1"} if stats.vector_roles else {}),
-                },
-            )
+        request = BuildPackageRequest(
+            workspace=snapshot_workspace,
+            output=knowledge_path,
+            name=source.name,
+            version="1.0.0",
+            capabilities={
+                "sag-structured": "0.1",
+                **({"vectors": "0.1"} if stats.vector_roles else {}),
+            },
         )
+        await _run_export_step(session, transfer, "building", runner.build_package(request))
         producer = (
             json.loads(producer_state.read_text(encoding="utf-8")) if producer_state.is_file() else {"mappings": {}}
         )
@@ -626,11 +743,17 @@ async def execute_export(
         originals: dict[str, dict[str, Any]] = {}
         if include_originals:
             jobs = list((await session.scalars(select(Job).where(Job.document_id.in_(expected_ids)))).all())
-            originals, original_warnings = _copy_originals(
+            stop = threading.Event()
+            copy = asyncio.to_thread(
+                _copy_originals,
                 selected_documents,
                 jobs,
                 source_root=source_root,
                 destination=bundle_root / "sources" / selection["slug"],
+                stop=stop,
+            )
+            originals, original_warnings = await _run_export_step(
+                session, transfer, "originals", copy, stop=stop,
             )
             warnings.extend(original_warnings)
         for item in document_models:
@@ -687,7 +810,7 @@ async def execute_export(
                 "source_id": source.id,
                 "slug": selection["slug"],
                 "knowledge_path": f"sources/{selection['slug']}/knowledge.octx",
-                "knowledge_sha256": "sha256:" + file_sha256(knowledge_path),
+                "knowledge_sha256": "sha256:" + await asyncio.to_thread(file_sha256, knowledge_path),
                 "counts": counts,
                 "originals_included": include_originals,
             }
@@ -696,12 +819,17 @@ async def execute_export(
     _write_json(bundle_root / "metadata.json", {"version": BUNDLE_VERSION, "sources": metadata_sources})
     _write_json(bundle_root / "model-profiles.json", {"version": BUNDLE_VERSION, "sources": profile_sources})
     files = []
-    for path, relative in bundle_files(bundle_root):
+    all_files = await asyncio.to_thread(bundle_files, bundle_root)
+    last_check = time.monotonic()
+    for path, relative in all_files:
+        if time.monotonic() - last_check > 0.5:
+            await _ensure_transfer_active(session, transfer, stage="manifest")
+            last_check = time.monotonic()
         if path.name != "bundle-manifest.json":
             files.append(
                 {
                     "path": relative,
-                    "sha256": file_sha256(path),
+                    "sha256": await asyncio.to_thread(file_sha256, path),
                     "size_bytes": path.stat().st_size,
                 }
             )
@@ -716,23 +844,32 @@ async def execute_export(
         "files": files,
     }
     _write_json(bundle_root / "bundle-manifest.json", manifest)
-    transition_transfer(transfer, OctxTransferStatus.PACKAGING)
+    await _advance_export(session, transfer, OctxTransferStatus.EXPORTING, OctxTransferStatus.PACKAGING)
     transfer.progress = 0.50
     merge_checkpoint(transfer, progress_detail={"phase": "packaging"}, record_counts=total_counts)
     await session.commit()
 
     temporary = attempt_dir / f"knowledge-bundle-{transfer.id}.zip"
-    all_files = bundle_files(bundle_root)
+    all_files.append((bundle_root / "bundle-manifest.json", "bundle-manifest.json"))
     total_bytes = max(1, sum(path.stat().st_size for path, _relative in all_files))
     written_bytes = 0
     last_reported = 0.50
 
+    last_check = time.monotonic()
     with zipfile.ZipFile(temporary, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         for path, relative in all_files:
-            archive.write(path, relative)
-            written_bytes += path.stat().st_size
+            info = zipfile.ZipInfo.from_file(path, relative)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with path.open("rb") as source_file, archive.open(info, "w") as output:
+                while chunk := source_file.read(1024 * 1024):
+                    output.write(chunk)
+                    written_bytes += len(chunk)
+                    if time.monotonic() - last_check > 0.1:
+                        await _ensure_transfer_active(session, transfer, stage="packaging")
+                        last_check = time.monotonic()
             current_progress = 0.50 + 0.40 * (written_bytes / total_bytes)
             if current_progress - last_reported >= 0.02 or written_bytes == total_bytes:
+                await _ensure_transfer_active(session, transfer, stage="packaging")
                 transfer.progress = round(current_progress, 3)
                 last_reported = current_progress
                 merge_checkpoint(
@@ -750,8 +887,12 @@ async def execute_export(
     merge_checkpoint(transfer, progress_detail={"phase": "hashing"})
     await session.commit()
 
-    digest = "sha256:" + file_sha256(temporary)
-    transfer.artifact_key = storage.publish_artifact(temporary, transfer.id)
+    digest = "sha256:" + await asyncio.to_thread(file_sha256, temporary)
+    # Reserve READY in this transaction before moving the ZIP. A simultaneous
+    # cancel either wins first or observes READY only after publication commits.
+    await _advance_export(session, transfer, OctxTransferStatus.PACKAGING, OctxTransferStatus.READY)
+    transfer.artifact_key = artifact_key_for(transfer.id)
+    transfer.staging_key = None
     transfer.package_digest = digest
     transfer.package_version = BUNDLE_VERSION
     transfer.validation_report = {
@@ -769,7 +910,8 @@ async def execute_export(
         bundle_metadata={"sources": metadata_sources},
         progress_detail={"phase": "complete", "completed_sources": len(selections), "total_sources": len(selections)},
     )
-    transition_transfer(transfer, OctxTransferStatus.READY)
+    await session.flush()
+    storage.publish_artifact(temporary, transfer.id)
     await session.commit()
     await session.refresh(transfer)
     return transfer

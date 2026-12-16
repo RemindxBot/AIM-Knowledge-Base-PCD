@@ -19,6 +19,7 @@ from sag_api.enums import (
     OctxInstallationStatus,
     OctxTransferStatus,
 )
+from sag_api.services.octx_gc_service import schedule_transfer_gc
 
 _OCTX_JOB_TYPES = {
     JobType.OCTX_PREFLIGHT,
@@ -225,37 +226,7 @@ async def recover_octx_state(session: AsyncSession) -> dict[str, int]:
         )
         gc_scheduled += 1
 
-    has_transfer_gc = any(job.type is JobType.OCTX_GC_TRANSFER for job in jobs)
-    from sag_api.services.knowledge_bundle_export import ARTIFACT_PREFIX
-
-    expired_staging = await session.scalar(
-        select(OctxTransfer.id)
-        .where(
-            OctxTransfer.status.in_(
-                [
-                    OctxTransferStatus.READY,
-                    OctxTransferStatus.FAILED,
-                    OctxTransferStatus.CANCELLED,
-                    OctxTransferStatus.EXPIRED,
-                ]
-            ),
-            OctxTransfer.expires_at.is_not(None),
-            OctxTransfer.expires_at <= now,
-            or_(
-                OctxTransfer.staging_key.is_not(None),
-                OctxTransfer.artifact_key.like(f"{ARTIFACT_PREFIX}%"),
-            ),
-        )
-        .limit(1)
-    )
-    if expired_staging is not None and not has_transfer_gc:
-        session.add(
-            Job(
-                type=JobType.OCTX_GC_TRANSFER,
-                status=JobStatus.QUEUED,
-                payload={},
-            )
-        )
+    if await schedule_transfer_gc(session) is not None:
         gc_scheduled += 1
     await session.commit()
     return {
