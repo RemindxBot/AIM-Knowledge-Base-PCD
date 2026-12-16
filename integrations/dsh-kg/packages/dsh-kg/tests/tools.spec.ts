@@ -88,9 +88,10 @@ describe('model tools', () => {
       expect(prompt).toContain('evidence_ref')
     }
     expect(KG_SYSTEM_PROMPT).toContain('kg_read only for missing text')
-    expect(KG_LOCAL_SYSTEM_PROMPT).toContain('kg_read can only repeat the same chunk')
-    expect(KG_LOCAL_SYSTEM_PROMPT).toContain('an explicit read request or a host truncation notice')
-    expect(KG_LOCAL_SYSTEM_PROMPT).not.toContain('kg_read only for missing text')
+    expect(KG_LOCAL_SYSTEM_PROMPT).toContain('recover omitted text or links within the same chunk')
+    expect(KG_LOCAL_SYSTEM_PROMPT).toContain('cannot read adjacent chunks')
+    expect(KG_LOCAL_SYSTEM_PROMPT).toContain('no relevant hits, retry at most once')
+    expect(KG_LOCAL_SYSTEM_PROMPT).toContain('Keep the same scope and strategy')
     expect(KG_LOCAL_SYSTEM_PROMPT).toContain('strategy="vector"')
     expect(KG_SYSTEM_PROMPT).not.toContain('strategy=')
   })

@@ -74,7 +74,7 @@ Upload, text ingestion and reprocessing run asynchronously. Use document inspect
 
 For uploads, text ingestion and document operations, specify the target knowledge base when more than one exists and no default is configured.
 
-Answers can cite the text returned by `kg_search` directly. Local `kg_read` only accesses the same chunk. If the user requests a read or the tool explicitly truncates the output, pass the exact `evidence_ref` and use the returned offset only as needed. For a missing passage elsewhere, search for that specific detail. A `hasMore` flag means more results matched. Stop once the evidence answers the question. Deployments with image embeddings also return image hits, each carrying its caption, heading, source name, and original image URL.
+Answers can cite the text returned by `kg_search` directly. Local keyword hits may be excerpts. `kg_read` can recover omitted text or links within the same chunk. If the user requests a read, the tool truncates the output, or an excerpt lacks a specific detail needed for the answer, pass the exact `evidence_ref` and use the returned offset only as needed. For a missing passage elsewhere, search for that specific detail. A `hasMore` flag means more results matched. Stop once the evidence answers the question. Deployments with image embeddings also return image hits, each carrying its caption, heading, source name, and original image URL.
 
 To display an image, call `kg_read_image` with the exact `imageUrl` from an image hit, or an explicit KG asset image link verified beside its caption in source text. The plugin accepts only image asset addresses on the connected KG origin, enforces the DSH attachment size limit, and saves the bytes through the DSH attachment service. The browser view loads that attachment through the session-authorized image loader; it does not expose the connector token or require a public image URL.
 
@@ -84,7 +84,7 @@ The companion [kg-knowledge-qa skill](../../../skills/kg-knowledge-qa/SKILL.md) 
 
 | Request | When to continue or answer |
 | --- | --- |
-| Ordinary question or simple comparison | Search once. Allow one targeted follow-up if relevant evidence leaves a specific point unanswered. |
+| Ordinary question or simple comparison | Search once. Allow at most one follow-up to fill a specific gap or, if nothing relevant matched, to focus the query on an exact identifier from the question or a known alias. Keep the same scope and strategy. |
 | Cross-chapter reasoning, checking a calculation or resolving a conflict | Search two independent topics together. Follow dependent leads in order, normally within three searches total. Stop when supported. Cite both sides of unresolved conflicts. |
 | “Find as much evidence as possible” or “broaden the search” | Start another round for independent support or a counterexample within scope. Follow only leads that add evidence, normally up to five searches total. Keep the same sources and strategy. Avoid automatic limit increases. |
 
@@ -96,7 +96,7 @@ The Web agent can select a strategy through a persona or global JEV settings. As
 
 | `kg_search` argument | Selection |
 | --- | --- |
-| `query` | Required, nonblank. The local API accepts up to 4,000 characters. Include the subject, conditions, proper names and exact identifiers. Target only missing relations on follow-up. |
+| `query` | Required, nonblank. The local API accepts up to 4,000 characters. Include the subject, conditions, proper names and exact identifiers. After a relevant hit, target only missing relations on follow-up. |
 | `source_ids` (local) | Supply up to 256 selected KB IDs in a nonempty array. Use `kg_list_sources` to resolve a named KB before searching. Put book titles in `query`. Omit this array only for unrestricted KB scope. |
 | `strategy` (local) | Prefer `vector` for semantic Q&A. Use `multi_es_fast` for lexical entity matching and multi-hop events without LLM reranking, `multi` for relationship expansion with LLM reranking, or `multi_jev` for configured JEV scoring. Both `multi_es_fast` and `multi_jev` require lexical search support. |
 | `namespaces` (embedded) | Array of configured namespace IDs. Omit to search all configured namespaces. |
