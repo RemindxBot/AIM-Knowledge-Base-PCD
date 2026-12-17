@@ -36,11 +36,12 @@ import type {
   SearchResponse,
   Section,
   Source,
-  SourceSnapshot,
-  SourceSnapshotListResponse,
-  SourceSnapshotOperation,
   SourceGraphResponse,
   SourceMcpDescriptor,
+  SourceSnapshot,
+  SourceSnapshots,
+  SnapshotDetail,
+  SnapshotOperation,
   StorageBootstrapStatus,
   StorageChoice,
   SystemPreferences,
@@ -888,42 +889,30 @@ export const api = {
       method: "POST",
     }),
 
-  // 信源快照
-  listSourceSnapshots: (sourceId: string) =>
-    request<SourceSnapshotListResponse>(`/api/v1/sources/${sourceId}/snapshots`),
+  listSourceSnapshots: (sid: string) =>
+    request<SourceSnapshots>(`/api/v1/sources/${sid}/snapshots`),
+  getSourceSnapshot: (sid: string, id: string) =>
+    request<SnapshotDetail>(`/api/v1/sources/${sid}/snapshots/${id}`),
   createSourceSnapshot: (
-    sourceId: string,
-    body: { note?: string; include_vectors?: boolean; include_originals?: boolean },
+    sid: string,
+    body: { name: string; note: string; include_vectors: boolean; expected_revision: number },
   ) =>
-    request<SourceSnapshot>(`/api/v1/sources/${sourceId}/snapshots`, {
+    request<SnapshotOperation>(`/api/v1/sources/${sid}/snapshots`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateSourceSnapshot: (
-    sourceId: string,
-    snapshotId: string,
-    body: { note: string },
-  ) =>
-    request<SourceSnapshot>(`/api/v1/sources/${sourceId}/snapshots/${snapshotId}`, {
+  restoreSourceSnapshot: (sid: string, id: string, expectedRevision: number) =>
+    request<SnapshotOperation>(`/api/v1/sources/${sid}/snapshots/${id}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ expected_revision: expectedRevision }),
+    }),
+  updateSourceSnapshot: (sid: string, id: string, body: { name: string; note: string }) =>
+    request<SourceSnapshot>(`/api/v1/sources/${sid}/snapshots/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
-  deleteSourceSnapshot: (sourceId: string, snapshotId: string) =>
-    request<void>(`/api/v1/sources/${sourceId}/snapshots/${snapshotId}`, {
-      method: "DELETE",
-    }),
-  restoreSourceSnapshot: (
-    sourceId: string,
-    snapshotId: string,
-    body?: { reset_vectors?: boolean; expected_snapshot_revision?: number },
-  ) =>
-    request<SourceSnapshotOperation>(
-      `/api/v1/sources/${sourceId}/snapshots/${snapshotId}/restore`,
-      {
-        method: "POST",
-        body: JSON.stringify(body ?? {}),
-      },
-    ),
+  deleteSourceSnapshot: (sid: string, id: string) =>
+    request<void>(`/api/v1/sources/${sid}/snapshots/${id}`, { method: "DELETE" }),
 
   // 文档
   listDocuments: (sid: string) =>

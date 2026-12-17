@@ -62,13 +62,12 @@ _COLUMN_UPGRADES: dict[str, dict[str, str]] = {
     "agents": {"is_default": "BOOLEAN NOT NULL DEFAULT FALSE"},
     "sources": {
         "hidden": "BOOLEAN NOT NULL DEFAULT FALSE",
-        "active_snapshot_id": "VARCHAR(32)",
         "snapshot_revision": "INTEGER NOT NULL DEFAULT 0",
-        "active_snapshot_op_kind": "VARCHAR(16)",
-        "active_snapshot_op_transfer_id": "VARCHAR(32)",
-        "active_snapshot_op_snapshot_id": "VARCHAR(32)",
+        "active_snapshot_id": "VARCHAR(32)",
+        "snapshot_job_id": "VARCHAR(32)",
     },
     "documents": {
+        "snapshot_origin_id": "VARCHAR(32)",
         "progress": "INTEGER NOT NULL DEFAULT 0",
         "processing_stage": "VARCHAR(32)",
         "processed_chunks": "INTEGER",
@@ -106,12 +105,11 @@ _COLUMN_UPGRADES: dict[str, dict[str, str]] = {
 # Existing tables also need newly introduced hot-path indexes. Keep these
 # idempotent for local/embedded upgrades; production deployments can express
 # the same DDL in their migration runner.
-_INDEX_UPGRADES = (
-    "CREATE INDEX IF NOT EXISTS ix_messages_thread_created_id ON messages (thread_id, created_at, id)",
-    "CREATE INDEX IF NOT EXISTS ix_documents_source_sag_source ON documents (source_id, sag_source_id)",
-    "CREATE INDEX IF NOT EXISTS ix_documents_source_active_created ON documents (source_id, is_active, created_at)",
-    "CREATE INDEX IF NOT EXISTS ix_source_snapshots_source_created ON source_snapshots (source_id, created_at)",
-)
+_INDEX_UPGRADES = {
+    "messages": ("ix_messages_thread_created_id",),
+    "documents": ("ix_documents_source_sag_source", "ix_documents_source_active_created"),
+    "source_snapshots": ("ix_source_snapshots_source_created",),
+}
 
 
 async def _ensure_columns() -> None:
@@ -134,9 +132,21 @@ async def _ensure_columns() -> None:
 
 
 async def _ensure_indexes() -> None:
+    from sqlalchemy import inspect
+
+    from sag_api.db import models  # noqa: F401
+    from sag_api.db.base import Base
+
+    def ensure(sync):
+        inspector = inspect(sync)
+        for table, names in _INDEX_UPGRADES.items():
+            if inspector.has_table(table):
+                for index in Base.metadata.tables[table].indexes:
+                    if index.name in names:
+                        index.create(sync, checkfirst=True)
+
     async with engine.begin() as conn:
-        for ddl in _INDEX_UPGRADES:
-            await conn.exec_driver_sql(ddl)
+        await conn.run_sync(ensure)
 
 
 async def init_db() -> None:

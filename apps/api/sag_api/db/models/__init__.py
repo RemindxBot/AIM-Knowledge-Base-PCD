@@ -14,7 +14,7 @@ from sag_api.db.models.octx import (
 )
 from sag_api.db.models.setting import Setting
 from sag_api.db.models.source import Source
-from sag_api.db.models.source_snapshot import SourceSnapshot
+from sag_api.db.models.source_snapshot import SnapshotResource, SourceSnapshot
 from sag_api.db.models.universe import (
     ExplorationSession,
     ExplorationStep,
@@ -40,6 +40,7 @@ __all__ = [
     "Setting",
     "Source",
     "SourceSnapshot",
+    "SnapshotResource",
     "Thread",
     "User",
     "ExplorationSession",

@@ -46,8 +46,11 @@ class SourceOut(BaseModel):
     connector_kind: ConnectorKind
     status: SourceStatus
     hidden: bool = False
-    active_snapshot_id: str | None = None
     document_count: int
+    snapshot_count: int = 0
+    active_snapshot_id: str | None = None
+    snapshot_revision: int = 0
+    snapshot_operation_id: str | None = None
     chunk_count: int
     event_count: int
     extraction_models: list[str] = Field(default_factory=list)

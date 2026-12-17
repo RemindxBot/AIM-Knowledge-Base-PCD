@@ -1,93 +1,63 @@
-from __future__ import annotations
-
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sag_api.core.db import get_session
-from sag_api.core.deps import get_current_user, get_job_queue
-from sag_api.db.models import User
+from sag_api.core.deps import get_current_user, get_engine_manager, get_job_queue
 from sag_api.jobs import JobQueue
+from sag_api.sag import EngineManager
 from sag_api.schemas.source_snapshot import (
-    SourceSnapshotCreateRequest,
-    SourceSnapshotListOut,
-    SourceSnapshotOperationOut,
-    SourceSnapshotOut,
-    SourceSnapshotRestoreRequest,
-    SourceSnapshotUpdateRequest,
+    SnapshotCreate,
+    SnapshotDetail,
+    SnapshotEdit,
+    SnapshotList,
+    SnapshotOperation,
+    SnapshotOut,
+    SnapshotRestore,
 )
-from sag_api.services.source_snapshot_service import (
-    create_source_snapshot,
-    delete_source_snapshot,
-    list_source_snapshots,
-    restore_source_snapshot,
-    update_source_snapshot,
+from sag_api.services import source_snapshots
+
+router = APIRouter(
+    prefix="/sources/{source_id}/snapshots", tags=["source-snapshots"], dependencies=[Depends(get_current_user)],
 )
 
-router = APIRouter(prefix="/sources/{source_id}/snapshots", tags=["source-snapshots"])
+
+@router.get("")
+async def history(source_id: str, session: AsyncSession = Depends(get_session)) -> SnapshotList:
+    return await source_snapshots.list_snapshots(session, source_id)
 
 
-@router.get("", response_model=SourceSnapshotListOut)
-async def list_snapshots(
-    source_id: str,
-    _user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-) -> SourceSnapshotListOut:
-    return await list_source_snapshots(session, source_id)
+@router.get("/{snapshot_id}")
+async def detail(source_id: str, snapshot_id: str, session: AsyncSession = Depends(get_session)) -> SnapshotDetail:
+    return await source_snapshots.snapshot_detail(session, source_id, snapshot_id)
 
 
-@router.post("", response_model=SourceSnapshotOut, status_code=202)
-async def create_snapshot(
-    source_id: str,
-    body: SourceSnapshotCreateRequest,
-    user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    job_queue: JobQueue = Depends(get_job_queue),
-) -> SourceSnapshotOut:
-    return await create_source_snapshot(
-        session,
-        source_id,
-        body,
-        job_queue=job_queue,
-        requested_by_user_id=user.id,
-    )
+@router.post("", status_code=202)
+async def create(
+    source_id: str, body: SnapshotCreate,
+    session: AsyncSession = Depends(get_session), queue: JobQueue = Depends(get_job_queue),
+) -> SnapshotOperation:
+    return await source_snapshots.queue_snapshot(session, source_id, body, queue)
 
 
-@router.patch("/{snapshot_id}", response_model=SourceSnapshotOut)
-async def update_snapshot(
-    source_id: str,
-    snapshot_id: str,
-    body: SourceSnapshotUpdateRequest,
-    _user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-) -> SourceSnapshotOut:
-    return await update_source_snapshot(session, source_id, snapshot_id, body)
+@router.post("/{snapshot_id}/restore", status_code=202)
+async def restore(
+    source_id: str, snapshot_id: str, body: SnapshotRestore,
+    session: AsyncSession = Depends(get_session), queue: JobQueue = Depends(get_job_queue),
+) -> SnapshotOperation:
+    return await source_snapshots.queue_snapshot(session, source_id, body, queue, snapshot_id=snapshot_id)
+
+
+@router.patch("/{snapshot_id}")
+async def edit(
+    source_id: str, snapshot_id: str, body: SnapshotEdit, session: AsyncSession = Depends(get_session),
+) -> SnapshotOut:
+    return await source_snapshots.edit_snapshot(session, source_id, snapshot_id, body)
 
 
 @router.delete("/{snapshot_id}", status_code=204)
-async def delete_snapshot(
-    source_id: str,
-    snapshot_id: str,
-    _user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+async def delete(
+    source_id: str, snapshot_id: str, session: AsyncSession = Depends(get_session),
+    manager: EngineManager = Depends(get_engine_manager),
 ) -> Response:
-    await delete_source_snapshot(session, source_id, snapshot_id)
+    await source_snapshots.delete_snapshot(session, source_id, snapshot_id, manager)
     return Response(status_code=204)
-
-
-@router.post("/{snapshot_id}/restore", response_model=SourceSnapshotOperationOut, status_code=202)
-async def restore_snapshot(
-    source_id: str,
-    snapshot_id: str,
-    body: SourceSnapshotRestoreRequest | None = None,
-    user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-    job_queue: JobQueue = Depends(get_job_queue),
-) -> SourceSnapshotOperationOut:
-    return await restore_source_snapshot(
-        session,
-        source_id,
-        snapshot_id,
-        body or SourceSnapshotRestoreRequest(),
-        job_queue=job_queue,
-        requested_by_user_id=user.id,
-    )

@@ -83,44 +83,20 @@ async def _record_transfer_error(
             "error_type": error.__class__.__name__,
         },
     )
-    if transfer.status in {
-        OctxTransferStatus.FAILED,
-        OctxTransferStatus.CANCELLED,
-        OctxTransferStatus.EXPIRED,
-    }:
-        from sag_api.services.source_snapshot_service import reconcile_snapshot_for_transfer
-
-        await reconcile_snapshot_for_transfer(session, transfer)
     await session.commit()
 
 
-async def _preflight_knowledge_bundle(
-    session: AsyncSession, job: Job, transfer: OctxTransfer, *, job_queue=None
-) -> None:
+async def _preflight_knowledge_bundle(session: AsyncSession, job: Job, transfer: OctxTransfer) -> None:
     from sag_api.services.knowledge_bundle_export import default_knowledge_bundle_storage
-    from sag_api.services.knowledge_bundle_import import (
-        auto_submit_snapshot_restore_decision,
-        preflight_import,
-    )
+    from sag_api.services.knowledge_bundle_import import preflight_import
 
-    is_snapshot_restore = isinstance((transfer.checkpoint or {}).get("snapshot_restore"), dict)
     try:
-        if transfer.status is OctxTransferStatus.VALIDATING:
-            await preflight_import(
-                session,
-                transfer,
-                storage=default_knowledge_bundle_storage(),
-                runner=OctxRunner(settings),
-                commit=not is_snapshot_restore,
-            )
-        if is_snapshot_restore:
-            if job_queue is None:
-                raise RuntimeError("snapshot restore preflight requires a job queue")
-            await auto_submit_snapshot_restore_decision(
-                session,
-                transfer,
-                job_queue=job_queue,
-            )
+        await preflight_import(
+            session,
+            transfer,
+            storage=default_knowledge_bundle_storage(),
+            runner=OctxRunner(settings),
+        )
     except Exception as error:
         await _record_transfer_error(
             session,
@@ -216,7 +192,7 @@ async def preflight_octx(session: AsyncSession, job: Job, *, engine_manager=None
     if transfer is None:
         raise NotFoundError("OCTX transfer not found")
     if is_knowledge_bundle_transfer(transfer):
-        await _preflight_knowledge_bundle(session, job, transfer, job_queue=job_queue)
+        await _preflight_knowledge_bundle(session, job, transfer)
         return
     if job_queue is None:
         raise RuntimeError("OCTX preflight requires a job queue")
@@ -254,11 +230,6 @@ async def export_octx(session: AsyncSession, job: Job, *, engine_manager=None, j
     if transfer is None:
         raise NotFoundError("OCTX transfer not found")
     if transfer.cancellation_requested or transfer.status is OctxTransferStatus.CANCELLED:
-        from sag_api.services.source_snapshot_service import reconcile_snapshot_for_transfer
-
-        transfer.status = OctxTransferStatus.CANCELLED
-        await reconcile_snapshot_for_transfer(session, transfer)
-        await session.commit()
         job.progress = 1.0
         return
     if is_knowledge_bundle_transfer(transfer):
@@ -314,11 +285,6 @@ async def import_octx(session: AsyncSession, job: Job, *, engine_manager=None, j
     if transfer is None:
         raise NotFoundError("OCTX transfer not found")
     if transfer.cancellation_requested or transfer.status is OctxTransferStatus.CANCELLED:
-        from sag_api.services.source_snapshot_service import reconcile_snapshot_for_transfer
-
-        transfer.status = OctxTransferStatus.CANCELLED
-        await reconcile_snapshot_for_transfer(session, transfer)
-        await session.commit()
         job.progress = 1.0
         return
     if is_knowledge_bundle_transfer(transfer):

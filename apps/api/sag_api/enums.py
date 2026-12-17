@@ -50,12 +50,6 @@ class SourceStatus(StrEnum):
     DELETE_FAILED = "delete_failed"
 
 
-class SourceSnapshotStatus(StrEnum):
-    CREATING = "creating"
-    READY = "ready"
-    FAILED = "failed"
-
-
 class DocumentStatus(StrEnum):
     PENDING = "pending"        # 已登记，待处理
     LOADING = "loading"        # ingest 中（解析 → 分块 → 入库 → 向量）
@@ -71,6 +65,8 @@ class DocumentStatus(StrEnum):
 class JobType(StrEnum):
     PROCESS_DOCUMENT = "process_document"
     RESET_EMBEDDINGS = "reset_embeddings"
+    SOURCE_SNAPSHOT = "source_snapshot"
+    SNAPSHOT_CLEANUP = "snapshot_cleanup"
     REPROCESS_DOCUMENT = "reprocess_document"
     DELETE_DOCUMENT = "delete_document"
     DELETE_SOURCE = "delete_source"

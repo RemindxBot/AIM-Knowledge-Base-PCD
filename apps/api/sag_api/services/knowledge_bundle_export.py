@@ -348,11 +348,7 @@ async def create_export_transfer(
     include_vectors: bool,
     job_queue: JobQueue,
     requested_by_user_id: str | None = None,
-    transfer_id: str | None = None,
-    extra_checkpoint: dict[str, Any] | None = None,
-    commit: bool = True,
-    return_job: bool = False,
-) -> OctxTransfer | tuple[OctxTransfer, Job]:
+) -> OctxTransfer:
     candidates = await _selected_sources(session, source_ids=source_ids, all_sources=all_sources)
     used_slugs: set[str] = set()
     selected: list[dict[str, Any]] = []
@@ -372,27 +368,21 @@ async def create_export_transfer(
         )
     if not selected:
         raise ConflictError("no sources with READY documents are available for export")
-    checkpoint: dict[str, Any] = {
-        "transfer_kind": TRANSFER_KIND,
-        "sources": selected,
-        "skipped_sources": skipped,
-        "include_originals": include_originals,
-        "include_vectors": include_vectors,
-        **({"requested_by_user_id": requested_by_user_id} if requested_by_user_id else {}),
-    }
-    if extra_checkpoint:
-        checkpoint.update(extra_checkpoint)
-    transfer_kwargs: dict[str, Any] = {
-        "direction": OctxTransferDirection.EXPORT,
-        "status": OctxTransferStatus.QUEUED,
-        "progress": 0.0,
-        "target_source_id": selected[0]["source_id"] if len(selected) == 1 else None,
-        "checkpoint": checkpoint,
-        "expires_at": datetime.now(UTC) + timedelta(hours=settings.octx_transfer_ttl_hours),
-    }
-    if transfer_id:
-        transfer_kwargs["id"] = transfer_id
-    transfer = OctxTransfer(**transfer_kwargs)
+    transfer = OctxTransfer(
+        direction=OctxTransferDirection.EXPORT,
+        status=OctxTransferStatus.QUEUED,
+        progress=0.0,
+        target_source_id=selected[0]["source_id"] if len(selected) == 1 else None,
+        checkpoint={
+            "transfer_kind": TRANSFER_KIND,
+            "sources": selected,
+            "skipped_sources": skipped,
+            "include_originals": include_originals,
+            "include_vectors": include_vectors,
+            **({"requested_by_user_id": requested_by_user_id} if requested_by_user_id else {}),
+        },
+        expires_at=datetime.now(UTC) + timedelta(hours=settings.octx_transfer_ttl_hours),
+    )
     session.add(transfer)
     await session.flush()
     job = await _create_job(
@@ -401,12 +391,10 @@ async def create_export_transfer(
         JobType.OCTX_EXPORT,
         source_id=transfer.target_source_id,
     )
-    if not commit:
-        return (transfer, job) if return_job else transfer
     await session.commit()
     await session.refresh(transfer)
     await job_queue.enqueue(job.id)
-    return (transfer, job) if return_job else transfer
+    return transfer
 
 
 async def cancel_export_transfer(
@@ -429,12 +417,6 @@ async def cancel_export_transfer(
     )
     await session.commit()
     await session.refresh(transfer)
-    if transfer.status is OctxTransferStatus.CANCELLED:
-        from sag_api.services.source_snapshot_service import reconcile_snapshot_for_transfer
-
-        await reconcile_snapshot_for_transfer(session, transfer)
-        await session.commit()
-        await session.refresh(transfer)
     if transfer.status is not OctxTransferStatus.CANCELLED:
         raise ConflictError("knowledge bundle export already finished")
     return transfer
@@ -761,15 +743,12 @@ async def _build_export(
     warnings = list(transfer.warnings or [])
     total_counts: dict[str, int] = {}
     upload_root = Path(upload_dir or settings.upload_dir)
-    captured_snapshot_revision: int | None = None
 
     for index, selection in enumerate(selections):
         await _ensure_transfer_active(session, transfer, stage="before_snapshot")
-        source = await session.get(Source, selection["source_id"], populate_existing=True)
+        source = await session.get(Source, selection["source_id"])
         if source is None or source.is_deleting:
             raise ConflictError("an export source is no longer available")
-        if checkpoint.get("source_snapshot_id") and captured_snapshot_revision is None:
-            captured_snapshot_revision = int(source.snapshot_revision or 0)
         documents = await _ready_documents(session, source.id)
         by_id = {document.id: document for document in documents}
         expected_ids = list(selection["document_ids"])
@@ -978,18 +957,8 @@ async def _build_export(
     # Save the digest and final response data before the filesystem move. Only
     # the READY transaction below exposes an artifact key to the download API.
     merge_checkpoint(transfer, pending_publication={
-        "digest": digest,
-        "version": BUNDLE_VERSION,
-        "sources": metadata_sources,
-        "profiles": profile_sources,
-        "counts": total_counts,
-        "file_count": len(files),
-        "warnings": warnings,
-        **(
-            {"captured_snapshot_revision": captured_snapshot_revision}
-            if captured_snapshot_revision is not None
-            else {}
-        ),
+        "digest": digest, "version": BUNDLE_VERSION, "sources": metadata_sources,
+        "file_count": len(files), "warnings": warnings,
     })
     await session.commit()
     return await _complete_export(session, transfer, storage=storage, temporary=temporary)
@@ -1002,38 +971,6 @@ async def _complete_export(
     storage: KnowledgeBundleStorage,
     temporary: Path | None,
 ) -> OctxTransfer:
-    # Publish managed snapshot archive outside the DB write transaction so
-    # SQLite never holds a writer lock while copying/hashing large ZIP files.
-    checkpoint_snapshot = dict(transfer.checkpoint or {})
-    pending_snapshot = dict(checkpoint_snapshot.get("pending_publication") or {})
-    source_snapshot_id = checkpoint_snapshot.get("source_snapshot_id")
-    published_snapshot = None
-    snapshot_summary: dict[str, Any] | None = None
-    snapshot_vectors_included = False
-    if isinstance(source_snapshot_id, str) and source_snapshot_id and pending_snapshot.get("sources"):
-        from sag_api.services.source_snapshot_service import build_snapshot_summary
-        from sag_api.services.source_snapshot_storage import default_source_snapshot_storage
-
-        source_meta = pending_snapshot["sources"][0]
-        profile_meta = (pending_snapshot.get("profiles") or [None])[0]
-        snapshot_zip = temporary if temporary is not None else storage.artifact_path(transfer.id)
-        snapshot_storage = default_source_snapshot_storage()
-        published_snapshot = await asyncio.to_thread(
-            snapshot_storage.publish_archive,
-            snapshot_zip,
-            source_id=str(source_meta["id"]),
-            snapshot_id=source_snapshot_id,
-            expected_digest=pending_snapshot.get("digest"),
-        )
-        snapshot_summary = build_snapshot_summary(
-            source_metadata=source_meta,
-            profile=profile_meta,
-            counts=pending_snapshot.get("counts"),
-            excluded_document_count=int(checkpoint_snapshot.get("excluded_document_count") or 0),
-            include_originals=bool(checkpoint_snapshot.get("include_originals", True)),
-        )
-        snapshot_vectors_included = bool((profile_meta or {}).get("vectors_included", False))
-
     # Reserve READY in this transaction before moving the ZIP. A simultaneous
     # cancel either wins first or observes READY only after publication commits.
     await _advance_export(session, transfer, OctxTransferStatus.PACKAGING, OctxTransferStatus.READY)
@@ -1060,17 +997,6 @@ async def _complete_export(
         "bundle_metadata": {"sources": pending["sources"]},
         "progress_detail": {"phase": "complete", "completed_sources": count, "total_sources": count},
     }
-    if published_snapshot is not None and snapshot_summary is not None:
-        from sag_api.services.source_snapshot_service import finalize_snapshot_export
-
-        await finalize_snapshot_export(
-            session,
-            transfer,
-            published=published_snapshot,
-            summary=snapshot_summary,
-            vectors_included=snapshot_vectors_included,
-            captured_revision=pending.get("captured_snapshot_revision"),
-        )
     await session.flush()
     if temporary is not None:
         storage.publish_artifact(temporary, transfer.id)

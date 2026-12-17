@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   FileText,
   FlaskConical,
-  History,
   List,
   Network,
   Orbit,
@@ -19,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { useApp } from "@/components/features/app-shell";
+import { useDetailPanel } from "@/components/features/detail-panel";
 import { DocumentList } from "@/components/features/document-list";
 import { EmptyState } from "@/components/features/empty-state";
 import { SourceModelNames } from "@/components/features/model-names";
@@ -28,8 +28,8 @@ import {
   type FolderImportDialogHandle,
 } from "@/components/features/folder-import-dialog";
 import { RetrievalTestDialog } from "@/components/features/retrieval-test-dialog";
-import { SourceSnapshotsDialog } from "@/components/features/source-snapshots-dialog";
 import { SourceIdCopy } from "@/components/features/source-id-copy";
+import { SourceSnapshotsButton } from "@/components/features/source-snapshots";
 import { SourceGraph } from "@/components/features/source-graph";
 import { SyncPanel } from "@/components/features/sync-panel";
 import { UploadZone } from "@/components/features/upload-zone";
@@ -58,7 +58,8 @@ export default function SourceDetailPage() {
   const t = useTranslations("Knowledge");
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { capabilities } = useApp();
+  const { capabilities, timezone } = useApp();
+  const { target, close } = useDetailPanel();
   const {
     source,
     documents,
@@ -92,8 +93,10 @@ export default function SourceDetailPage() {
   const [addOpen, setAddOpen] = React.useState(false);
   const folderImportDialogRef = React.useRef<FolderImportDialogHandle>(null);
   const [retrievalOpen, setRetrievalOpen] = React.useState(false);
-  const [snapshotsOpen, setSnapshotsOpen] = React.useState(false);
   const isFileSource = !source || source.connector_kind === "file_upload";
+  const onRestored = React.useCallback(() => {
+    if (target?.sourceId === id) close();
+  }, [target?.sourceId, id, close]);
 
   return (
     <div
@@ -134,7 +137,7 @@ export default function SourceDetailPage() {
             <Skeleton className="h-8 w-48" />
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -156,32 +159,15 @@ export default function SourceDetailPage() {
               {isFileSource ? t("addDocument") : t("syncSource")}
             </TooltipContent>
           </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="icon"
-                className="relative"
-                onClick={() => setSnapshotsOpen(true)}
-                disabled={!source}
-                aria-label={t("manageSnapshots")}
-                title={t("manageSnapshots")}
-              >
-                <History className="size-4" />
-                {source?.active_snapshot_id && (
-                  <span
-                    className="absolute right-1.5 top-1.5 size-2 rounded-full bg-emerald-500"
-                    title={t("snapshotLinked")}
-                  />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {source?.active_snapshot_id
-                ? `${t("manageSnapshots")} · ${t("snapshotLinked")}`
-                : t("manageSnapshots")}
-            </TooltipContent>
-          </Tooltip>
+          {source?.id === id && (
+            <SourceSnapshotsButton
+              key={id}
+              source={source}
+              timezone={timezone}
+              refresh={refresh}
+              onRestored={onRestored}
+            />
+          )}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -304,6 +290,7 @@ export default function SourceDetailPage() {
           ) : graphViewActive ? (
             <div className="min-h-0 flex-1">
               <SourceGraph
+                key={source.active_snapshot_id ?? source.id}
                 source={source}
                 documents={documents}
                 mode={contentView === "graph3d" ? "3d" : "2d"}
@@ -398,22 +385,12 @@ export default function SourceDetailPage() {
       </Dialog>
 
       {source && (
-        <>
-          <SourceSnapshotsDialog
-            sourceId={source.id}
-            sourceName={source.name}
-            currentDocumentCount={source.document_count}
-            open={snapshotsOpen}
-            onOpenChange={setSnapshotsOpen}
-            onSourceUpdated={() => void refresh()}
-          />
-          <RetrievalTestDialog
-            sourceId={source.id}
-            sourceName={source.name}
-            open={retrievalOpen}
-            onOpenChange={setRetrievalOpen}
-          />
-        </>
+        <RetrievalTestDialog
+          sourceId={source.id}
+          sourceName={source.name}
+          open={retrievalOpen}
+          onOpenChange={setRetrievalOpen}
+        />
       )}
     </div>
   );

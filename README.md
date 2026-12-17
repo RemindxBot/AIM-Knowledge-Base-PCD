@@ -156,6 +156,8 @@ Create a source and add Markdown, text, PDF, Office, or other supported document
 
 File uploads show actual transfer progress. The document list and details show the current processing stage and available chunk counts (for example, “Processed 810 / 2,033 chunks”), without an overall processing percentage. A document is ready to search when its status becomes **Ready**.
 
+Open **Snapshots** on a source's detail page to save its ready documents, graph and index. Review the document changes before switching versions. Save any current changes you want to keep first. See the [source snapshots guide (Chinese)](docs/source-versions.md).
+
 When you use **Import bundle** to restore a source ZIP, the dialog shows overall progress and the segments saved in the current stage. Each source has 1 to 10 segments per stage for the import plan, knowledge graph, and vector index, based on record count. The original sources remain available during an update. The new data goes live once all sources pass validation.
 
 After a restart, the backend automatically resumes interrupted imports with retries left. If an import failed, upload the same ZIP under the same account, choose the previous import and vector settings, and confirm **Resume import**. Clear the checkbox to start over. By default, completed or failed tasks become eligible for staging cleanup 24 hours after upload, including time offline. A fresh upload can rebuild the temporary plan and reuse valid graph and vector checkpoints.

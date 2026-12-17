@@ -210,7 +210,7 @@ async def _recall_images(
         hits = await search_images(
             configuration.effective_data_dir,
             query_vector,
-            source_ids=[source.id for source in sources],
+            publications_by_source={s.id: publications.get(s.sag_source_config_id, ()) for s in sources},
             top_k=top_k,
             generation=getattr(configuration, "active_vector_generation", None),
         )
