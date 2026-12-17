@@ -351,7 +351,9 @@ The central dependency rule is simple: application code reaches the engine throu
 
 ### Local development
 
-Start the backend and frontend in separate terminals from the repository root.
+On Windows, see the [PowerShell startup commands (in Chinese)](docs/startup.md) for the API, Web app and optional MinerU service.
+
+In Bash, start the backend and frontend in separate terminals from the repository root.
 
 ```bash
 # Terminal 1: API at http://localhost:8000
