@@ -503,12 +503,14 @@ async def test_retained_chunk_respects_source_deletion_before_and_after_read(del
             calls.append(config_id)
             if config_id == range_id:
                 return None
+            assert source_ids == ("imported-input",)
             if state == "deleting_during_read":
                 async with SessionLocal() as writer:
                     saved = await writer.get(Source, source_id)
                     saved.status = SourceStatus.DELETING
                     await writer.commit()
-            return ChunkInfo(chunk_id=chunk_id, content="retained original")
+            publication = "imported-input" if chunk_id == "old-chunk" else "removed-local-input"
+            return ChunkInfo(chunk_id=chunk_id, content="retained original", publication_id=publication)
 
     async with SessionLocal() as session:
         source = await session.get(Source, source_id)
@@ -528,12 +530,22 @@ async def test_retained_chunk_respects_source_deletion_before_and_after_read(del
             retain_until=datetime.now(UTC) + timedelta(days=1),
         )
         session.add(installation)
+        await session.flush()
+        session.add_all([
+            Document(
+                source_id=source_id, is_active=False, filename="old.md", storage_path="unused",
+                status=DocumentStatus.READY, sag_source_id=publication, octx_installation_id=owner,
+            )
+            for publication, owner in (("imported-input", installation.id), ("removed-local-input", None))
+        ])
         await session.commit()
         try:
             if state == "active":
                 chunk = await get_chunk(source_id, "old-chunk", session=session, engine_manager=Reader())
                 assert chunk["content"] == "retained original" and chunk["source_id"] == source_id
                 assert calls == [range_id, retained_range]
+                with pytest.raises(NotFoundError):
+                    await get_chunk(source_id, "removed-local", session=session, engine_manager=Reader())
             else:
                 with pytest.raises(NotFoundError):
                     await get_chunk(source_id, "old-chunk", session=session, engine_manager=Reader())
