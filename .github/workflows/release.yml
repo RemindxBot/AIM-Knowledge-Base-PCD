@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish source release
+    if: github.repository == 'boyanilu/AIM-Knowledge-Base' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    concurrency: publish-${{ github.repository }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Verify version, annotated tag and main history
+        shell: bash
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::The release commit must be in origin/main."
+            exit 1
+          }
+          node scripts/release-public.mjs --verify "$GITHUB_REF_NAME"
+          node scripts/release-public.mjs --verify-latest "$GITHUB_REF_NAME" "$GITHUB_SHA"
+      - name: Build source release notes
+        shell: bash
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          archive="$repo/archive/refs/tags/$GITHUB_REF_NAME"
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "$GITHUB_REF_NAME" HEAD 2>/dev/null || true)
+          {
+            printf '## Source code\n\n[ZIP](%s.zip) · [tar.gz](%s.tar.gz)\n\n## Changes\n\n' "$archive" "$archive"
+            node scripts/release-public.mjs --notes "$GITHUB_REF_NAME"
+            if [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf '\n[Compare %s with %s](%s/compare/%s...%s)\n' "$previous" "$GITHUB_REF_NAME" "$repo" "$previous" "$GITHUB_REF_NAME"
+            fi
+          } > "$RUNNER_TEMP/release-notes.md"
+      - name: Publish GitHub Release with automatic source archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          # Distinguish a missing release from an API failure, including on retries.
+          state=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r --arg tag "$GITHUB_REF_NAME" '.[] | select(.tag_name == $tag) | .draft or .prerelease')
+          if [[ -n "$state" ]]; then
+            [[ "$state" == false ]] || { echo "::error::Existing release is a draft or prerelease"; exit 1; }
+            echo "Stable release already exists. Leaving it unchanged."
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --target "$GITHUB_SHA" --latest \
+            --title "AIM Knowledge Base $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"

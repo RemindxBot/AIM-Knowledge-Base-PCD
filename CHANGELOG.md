@@ -8,6 +8,10 @@ AIM Knowledge Base follows Semantic Versioning independently of SAG. Each [relea
 
 ## [Unreleased]
 
+### Changed
+
+- Version tags now publish source archives and release notes on GitHub. Maintainers run desktop builds, installer publication and dependency cache warming manually.
+
 ## [0.0.4] - 2026-12-14
 
 ### Upgrade notes
