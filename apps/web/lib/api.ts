@@ -36,6 +36,9 @@ import type {
   SearchResponse,
   Section,
   Source,
+  SourceSnapshot,
+  SourceSnapshotListResponse,
+  SourceSnapshotOperation,
   SourceGraphResponse,
   SourceMcpDescriptor,
   StorageBootstrapStatus,
@@ -884,6 +887,43 @@ export const api = {
     request<{ id: string; type: string }>(`/api/v1/sources/${id}/sync`, {
       method: "POST",
     }),
+
+  // 信源快照
+  listSourceSnapshots: (sourceId: string) =>
+    request<SourceSnapshotListResponse>(`/api/v1/sources/${sourceId}/snapshots`),
+  createSourceSnapshot: (
+    sourceId: string,
+    body: { note?: string; include_vectors?: boolean; include_originals?: boolean },
+  ) =>
+    request<SourceSnapshot>(`/api/v1/sources/${sourceId}/snapshots`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateSourceSnapshot: (
+    sourceId: string,
+    snapshotId: string,
+    body: { note: string },
+  ) =>
+    request<SourceSnapshot>(`/api/v1/sources/${sourceId}/snapshots/${snapshotId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteSourceSnapshot: (sourceId: string, snapshotId: string) =>
+    request<void>(`/api/v1/sources/${sourceId}/snapshots/${snapshotId}`, {
+      method: "DELETE",
+    }),
+  restoreSourceSnapshot: (
+    sourceId: string,
+    snapshotId: string,
+    body?: { reset_vectors?: boolean; expected_snapshot_revision?: number },
+  ) =>
+    request<SourceSnapshotOperation>(
+      `/api/v1/sources/${sourceId}/snapshots/${snapshotId}/restore`,
+      {
+        method: "POST",
+        body: JSON.stringify(body ?? {}),
+      },
+    ),
 
   // 文档
   listDocuments: (sid: string) =>

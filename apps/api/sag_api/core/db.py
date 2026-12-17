@@ -60,7 +60,14 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 # create_all 只建新表、不改旧表，故对演进列做幂等 ADD COLUMN。
 _COLUMN_UPGRADES: dict[str, dict[str, str]] = {
     "agents": {"is_default": "BOOLEAN NOT NULL DEFAULT FALSE"},
-    "sources": {"hidden": "BOOLEAN NOT NULL DEFAULT FALSE"},
+    "sources": {
+        "hidden": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "active_snapshot_id": "VARCHAR(32)",
+        "snapshot_revision": "INTEGER NOT NULL DEFAULT 0",
+        "active_snapshot_op_kind": "VARCHAR(16)",
+        "active_snapshot_op_transfer_id": "VARCHAR(32)",
+        "active_snapshot_op_snapshot_id": "VARCHAR(32)",
+    },
     "documents": {
         "progress": "INTEGER NOT NULL DEFAULT 0",
         "processing_stage": "VARCHAR(32)",
@@ -103,6 +110,7 @@ _INDEX_UPGRADES = (
     "CREATE INDEX IF NOT EXISTS ix_messages_thread_created_id ON messages (thread_id, created_at, id)",
     "CREATE INDEX IF NOT EXISTS ix_documents_source_sag_source ON documents (source_id, sag_source_id)",
     "CREATE INDEX IF NOT EXISTS ix_documents_source_active_created ON documents (source_id, is_active, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_source_snapshots_source_created ON source_snapshots (source_id, created_at)",
 )
 
 

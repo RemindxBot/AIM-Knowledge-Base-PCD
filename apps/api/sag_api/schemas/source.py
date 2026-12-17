@@ -46,6 +46,7 @@ class SourceOut(BaseModel):
     connector_kind: ConnectorKind
     status: SourceStatus
     hidden: bool = False
+    active_snapshot_id: str | None = None
     document_count: int
     chunk_count: int
     event_count: int

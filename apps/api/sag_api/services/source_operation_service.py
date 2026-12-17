@@ -414,6 +414,9 @@ async def acquire_source_exclusive_lease(
 
 
 async def touch_source_revision(session: AsyncSession, source_id: str) -> int:
+    from sag_api.services.source_snapshot_service import invalidate_source_snapshot
+
+    await invalidate_source_snapshot(session, source_id)
     binding = await session.scalar(select(OctxSourceBinding).where(OctxSourceBinding.source_id == source_id))
     if binding is None:
         return 0

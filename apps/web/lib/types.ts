@@ -71,6 +71,7 @@ export interface Source {
   connector_kind: string;
   status: SourceStatus;
   hidden?: boolean;
+  active_snapshot_id?: string | null;
   extraction_models?: string[];
   embedding_models?: { model: string; dimensions?: number | null }[];
   deletion_job?: BackgroundJob | null;
@@ -79,6 +80,76 @@ export interface Source {
   event_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export type SourceSnapshotStatus = "creating" | "ready" | "failed";
+
+export interface SourceSnapshotDocumentSummary {
+  id: string;
+  filename: string;
+  size_bytes: number;
+  chunk_count: number;
+  event_count: number;
+}
+
+export interface SourceSnapshotEmbeddingSummary {
+  model?: string | null;
+  dimensions?: number | null;
+  provider?: string | null;
+}
+
+export interface SourceSnapshotSummary {
+  source_name: string;
+  document_count: number;
+  chunk_count: number;
+  event_count: number;
+  excluded_document_count: number;
+  documents: SourceSnapshotDocumentSummary[];
+  extraction_models: string[];
+  embedding_model?: SourceSnapshotEmbeddingSummary | null;
+  vectors_included: boolean;
+  originals_included: boolean;
+}
+
+export interface SourceSnapshotOperation {
+  kind: "create" | "restore";
+  snapshot_id: string;
+  transfer_id: string;
+  status: string;
+  progress: number;
+  phase?: string | null;
+  error?: { code?: string; message?: string } | null;
+}
+
+export interface SourceSnapshot {
+  id: string;
+  source_id: string;
+  status: SourceSnapshotStatus;
+  is_active: boolean;
+  note: string;
+  include_originals: boolean;
+  include_vectors: boolean;
+  vectors_included: boolean;
+  size_bytes: number;
+  package_digest?: string | null;
+  summary: SourceSnapshotSummary;
+  export_transfer_id?: string | null;
+  error?: { code?: string; message?: string } | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SourceSnapshotListResponse {
+  source_id: string;
+  snapshot_revision: number;
+  active_snapshot_id?: string | null;
+  active_operation?: SourceSnapshotOperation | null;
+  last_operation?: SourceSnapshotOperation | null;
+  ready_document_count: number;
+  excluded_document_count: number;
+  processing_document_count: number;
+  total_size_bytes: number;
+  snapshots: SourceSnapshot[];
 }
 
 export interface Connector {

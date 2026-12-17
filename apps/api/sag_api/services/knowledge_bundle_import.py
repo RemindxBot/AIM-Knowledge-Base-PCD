@@ -291,8 +291,36 @@ def _source_revision(source: Source) -> int:
 
 
 async def _analyze_conflicts(
-    session: AsyncSession, metadata: dict[str, Any]
+    session: AsyncSession,
+    metadata: dict[str, Any],
+    *,
+    forced_target_source_id: str | None = None,
 ) -> tuple[list[dict], dict[str, str], dict[str, int]]:
+    if forced_target_source_id is not None:
+        bundle_sources = list(metadata.get("sources") or [])
+        if len(bundle_sources) != 1:
+            raise ValidationError("snapshot archive must contain exactly one source")
+        target = await session.get(Source, forced_target_source_id, populate_existing=True)
+        if target is None or target.is_deleting:
+            raise ConflictError("snapshot target source is unavailable or deleting")
+        item = bundle_sources[0]
+        origin_id = str(item["id"])
+        if origin_id != target.id:
+            raise ValidationError("snapshot archive source id does not match target source")
+        revision = _source_revision(target)
+        return (
+            [
+                {
+                    "bundle_source_id": origin_id,
+                    "source_name": item.get("name"),
+                    "target_source_id": target.id,
+                    "target_source_name": target.name,
+                    "target_revision": revision,
+                }
+            ],
+            {origin_id: target.id},
+            {target.id: revision},
+        )
     sources = list((await session.scalars(select(Source).execution_options(populate_existing=True))).all())
     by_id = {source.id: source for source in sources}
     conflicts: list[dict] = []
@@ -399,6 +427,7 @@ async def preflight_import(
     *,
     storage: KnowledgeBundleStorage,
     runner: OctxRunner,
+    commit: bool = True,
 ) -> OctxTransfer:
     if not is_knowledge_bundle_transfer(transfer) or transfer.direction is not OctxTransferDirection.IMPORT:
         raise ValidationError("not a knowledge bundle import transfer")
@@ -461,7 +490,15 @@ async def preflight_import(
             }
         )
         reports.append({"source_id": source["source_id"], "valid": True, "record_counts": validated.record_counts})
-    conflicts, targets, revisions = await _analyze_conflicts(session, metadata)
+    snapshot_restore = (transfer.checkpoint or {}).get("snapshot_restore")
+    forced_target_source_id = (
+        str(snapshot_restore["target_source_id"])
+        if isinstance(snapshot_restore, dict) and snapshot_restore.get("target_source_id")
+        else None
+    )
+    conflicts, targets, revisions = await _analyze_conflicts(
+        session, metadata, forced_target_source_id=forced_target_source_id
+    )
     previous = await resume_candidate(session, transfer, targets, revisions, restore_profile(settings))
     expires_at = datetime.now(UTC) + timedelta(minutes=15)
     token = issue_decision_token(
@@ -498,43 +535,25 @@ async def preflight_import(
         },
     )
     transition_transfer(transfer, OctxTransferStatus.DECISION_REQUIRED)
-    await session.commit()
-    await session.refresh(transfer)
+    if commit:
+        await session.commit()
+        await session.refresh(transfer)
+    else:
+        await session.flush()
     return transfer
 
 
-async def submit_import_decision(
+async def _plan_and_queue_import_decision(
     session: AsyncSession,
-    transfer_id: str,
+    transfer: OctxTransfer,
     *,
     action: str,
-    decision_token: str,
     job_queue: JobQueue,
-    requested_by_user_id: str,
     reset_vectors: bool = False,
     resume: bool = True,
+    forced_target_source_id: str | None = None,
+    expected_revisions: dict[str, int] | None = None,
 ) -> OctxTransfer:
-    transfer = await session.scalar(select(OctxTransfer).where(OctxTransfer.id == transfer_id).with_for_update())
-    if (
-        transfer is None
-        or not is_knowledge_bundle_transfer(transfer)
-        or transfer.direction is not OctxTransferDirection.IMPORT
-    ):
-        raise NotFoundError("knowledge bundle import transfer not found")
-    require_import_owner(transfer, requested_by_user_id)
-    if transfer.status is not OctxTransferStatus.DECISION_REQUIRED:
-        raise ConflictError("knowledge bundle import no longer accepts a decision")
-    try:
-        claims = verify_decision_token(decision_token, secret=settings.secret_key)
-    except DecisionTokenError as error:
-        raise ConflictError("knowledge bundle import decision is invalid or expired") from error
-    if (
-        claims.transfer_id != transfer.id
-        or claims.asset_id != transfer.upload_sha256
-        or claims.highest_version != BUNDLE_VERSION
-    ):
-        raise ConflictError("knowledge bundle import decision does not match this upload")
-    await _claim_pending_decision(session, transfer)
     if action == "cancel":
         transition_transfer(transfer, OctxTransferStatus.CANCELLED)
         transfer.cancellation_requested = True
@@ -544,10 +563,12 @@ async def submit_import_decision(
     if action not in {"new", "update"}:
         raise ValidationError("knowledge bundle import action must be new, update, or cancel")
     metadata = dict((transfer.checkpoint or {}).get("bundle_metadata") or {})
-    conflicts, targets, revisions = await _analyze_conflicts(session, metadata)
+    conflicts, targets, revisions = await _analyze_conflicts(
+        session, metadata, forced_target_source_id=forced_target_source_id
+    )
     if action == "update" and not conflicts:
         raise ConflictError("knowledge bundle has no conflicting sources to update")
-    if action == "update" and revisions != claims.source_revisions:
+    if action == "update" and expected_revisions is not None and revisions != expected_revisions:
         raise ConflictError("a target source changed after conflict analysis; upload the bundle again")
     profile = restore_profile(settings)
     previous = None
@@ -594,6 +615,89 @@ async def submit_import_decision(
     await session.refresh(transfer)
     await job_queue.enqueue(job.id)
     return transfer
+
+
+async def auto_submit_snapshot_restore_decision(
+    session: AsyncSession,
+    transfer: OctxTransfer,
+    *,
+    job_queue: JobQueue,
+) -> OctxTransfer:
+    """Idempotently plan and enqueue a server-initiated snapshot restore."""
+    snapshot_restore = (transfer.checkpoint or {}).get("snapshot_restore")
+    if not isinstance(snapshot_restore, dict) or not snapshot_restore.get("target_source_id"):
+        raise ValidationError("transfer is not a source snapshot restore")
+    if transfer.status in {
+        OctxTransferStatus.QUEUED,
+        OctxTransferStatus.IMPORTING,
+        OctxTransferStatus.INDEXING,
+        OctxTransferStatus.SWITCHING,
+        OctxTransferStatus.READY,
+    }:
+        return transfer
+    if transfer.status is not OctxTransferStatus.DECISION_REQUIRED:
+        raise ConflictError("snapshot restore transfer cannot be planned in its current state")
+    target_source_id = str(snapshot_restore["target_source_id"])
+    expected_snapshot_rev = snapshot_restore.get("expected_snapshot_revision")
+    if expected_snapshot_rev is not None:
+        target = await session.get(Source, target_source_id, populate_existing=True)
+        if target is None or target.is_deleting:
+            raise ConflictError("snapshot target source is unavailable or deleting")
+        if int(target.snapshot_revision or 0) != int(expected_snapshot_rev):
+            raise ConflictError("source changed after snapshot restore confirmation; please retry")
+    await _claim_pending_decision(session, transfer)
+    return await _plan_and_queue_import_decision(
+        session,
+        transfer,
+        action="update",
+        job_queue=job_queue,
+        reset_vectors=bool(snapshot_restore.get("reset_vectors", False)),
+        resume=False,
+        forced_target_source_id=target_source_id,
+    )
+
+
+async def submit_import_decision(
+    session: AsyncSession,
+    transfer_id: str,
+    *,
+    action: str,
+    decision_token: str,
+    job_queue: JobQueue,
+    requested_by_user_id: str,
+    reset_vectors: bool = False,
+    resume: bool = True,
+) -> OctxTransfer:
+    transfer = await session.scalar(select(OctxTransfer).where(OctxTransfer.id == transfer_id).with_for_update())
+    if (
+        transfer is None
+        or not is_knowledge_bundle_transfer(transfer)
+        or transfer.direction is not OctxTransferDirection.IMPORT
+    ):
+        raise NotFoundError("knowledge bundle import transfer not found")
+    require_import_owner(transfer, requested_by_user_id)
+    if transfer.status is not OctxTransferStatus.DECISION_REQUIRED:
+        raise ConflictError("knowledge bundle import no longer accepts a decision")
+    try:
+        claims = verify_decision_token(decision_token, secret=settings.secret_key)
+    except DecisionTokenError as error:
+        raise ConflictError("knowledge bundle import decision is invalid or expired") from error
+    if (
+        claims.transfer_id != transfer.id
+        or claims.asset_id != transfer.upload_sha256
+        or claims.highest_version != BUNDLE_VERSION
+    ):
+        raise ConflictError("knowledge bundle import decision does not match this upload")
+    await _claim_pending_decision(session, transfer)
+    return await _plan_and_queue_import_decision(
+        session,
+        transfer,
+        action=action,
+        job_queue=job_queue,
+        reset_vectors=reset_vectors,
+        resume=resume,
+        expected_revisions=claims.source_revisions,
+    )
 
 
 _MAX_RESTORE_NAME = 180
@@ -845,8 +949,16 @@ async def execute_import(
     await _ensure_transfer_active(session, transfer, stage="before_publish")
     if checkpoint.get("restore_profile") and checkpoint["restore_profile"] != restore_profile(settings):
         raise ConflictError("Embedding or vector storage configuration changed during import.")
+    snapshot_restore = checkpoint.get("snapshot_restore")
+    forced_target_source_id = (
+        str(snapshot_restore["target_source_id"])
+        if isinstance(snapshot_restore, dict) and snapshot_restore.get("target_source_id")
+        else None
+    )
     if transfer.selected_action is OctxImportAction.UPDATE:
-        _, current_targets, revisions = await _analyze_conflicts(session, metadata)
+        _, current_targets, revisions = await _analyze_conflicts(
+            session, metadata, forced_target_source_id=forced_target_source_id
+        )
         if revisions != checkpoint["confirmed_target_revisions"] or current_targets != checkpoint["conflict_targets"]:
             raise ConflictError("a target source changed during import; restart the import")
     imported_sources = []
@@ -859,6 +971,8 @@ async def execute_import(
         if source is not None and source.is_deleting:
             raise ConflictError("an import target is being deleted")
         if source is None:
+            if forced_target_source_id is not None:
+                raise ConflictError("snapshot target source no longer exists")
             source = Source(
                 id=target["target_source_id"],
                 name=str(source_metadata.get("name") or "Imported source")[:200],
@@ -882,16 +996,38 @@ async def execute_import(
             )
             for document in replaced_documents:
                 old_cleanup_targets.append(await _document_cleanup_targets(session, document))
-            portable = sanitize_config(source_metadata.get("config") or {})
-            source.config = {**dict(source.config or {}), **portable}
-            source.name = str(source_metadata.get("name") or source.name)[:200]
-            source.description = str(source_metadata.get("description") or "")
-            source.source_type = SourceType(str(source_metadata.get("source_type") or source.source_type.value))
-            source.connector_kind = ConnectorKind(
-                str(source_metadata.get("connector_kind") or source.connector_kind.value)
-            )
-            source.sag_source_config_id = target["source_config_id"]
-            source.status = SourceStatus.ACTIVE
+            if isinstance(snapshot_restore, dict) and snapshot_restore.get("target_source_id") == source.id:
+                expected_rev = snapshot_restore.get("expected_snapshot_revision")
+                if expected_rev is not None and int(source.snapshot_revision or 0) != int(expected_rev):
+                    raise ConflictError("source changed during snapshot restore; please retry")
+                from sag_api.db.models import SourceSnapshot
+                from sag_api.enums import SourceSnapshotStatus
+                from sag_api.services.source_snapshot_service import release_snapshot_operation
+
+                snap_id = str(snapshot_restore["snapshot_id"])
+                snap = await session.get(SourceSnapshot, snap_id, populate_existing=True)
+                if snap is None or snap.source_id != source.id or snap.status is not SourceSnapshotStatus.READY:
+                    raise ConflictError("snapshot is no longer available for restore")
+                if source.active_snapshot_op_transfer_id != transfer.id:
+                    raise ConflictError("snapshot restore reservation was lost")
+                source.sag_source_config_id = target["source_config_id"]
+                source.snapshot_revision = int(source.snapshot_revision or 0) + 1
+                source.active_snapshot_id = snap_id
+                await release_snapshot_operation(session, source.id, transfer.id)
+            else:
+                portable = sanitize_config(source_metadata.get("config") or {})
+                source.config = {**dict(source.config or {}), **portable}
+                source.name = str(source_metadata.get("name") or source.name)[:200]
+                source.description = str(source_metadata.get("description") or "")
+                source.source_type = SourceType(str(source_metadata.get("source_type") or source.source_type.value))
+                source.connector_kind = ConnectorKind(
+                    str(source_metadata.get("connector_kind") or source.connector_kind.value)
+                )
+                source.sag_source_config_id = target["source_config_id"]
+                source.status = SourceStatus.ACTIVE
+                from sag_api.services.source_snapshot_service import invalidate_source_snapshot
+
+                await invalidate_source_snapshot(session, source.id)
             for document in replaced_documents:
                 await session.delete(document)
             await session.flush()

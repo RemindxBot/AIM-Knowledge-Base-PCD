@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   FileText,
   FlaskConical,
+  History,
   List,
   Network,
   Orbit,
@@ -27,6 +28,7 @@ import {
   type FolderImportDialogHandle,
 } from "@/components/features/folder-import-dialog";
 import { RetrievalTestDialog } from "@/components/features/retrieval-test-dialog";
+import { SourceSnapshotsDialog } from "@/components/features/source-snapshots-dialog";
 import { SourceIdCopy } from "@/components/features/source-id-copy";
 import { SourceGraph } from "@/components/features/source-graph";
 import { SyncPanel } from "@/components/features/sync-panel";
@@ -90,6 +92,7 @@ export default function SourceDetailPage() {
   const [addOpen, setAddOpen] = React.useState(false);
   const folderImportDialogRef = React.useRef<FolderImportDialogHandle>(null);
   const [retrievalOpen, setRetrievalOpen] = React.useState(false);
+  const [snapshotsOpen, setSnapshotsOpen] = React.useState(false);
   const isFileSource = !source || source.connector_kind === "file_upload";
 
   return (
@@ -151,6 +154,32 @@ export default function SourceDetailPage() {
             </TooltipTrigger>
             <TooltipContent side="bottom">
               {isFileSource ? t("addDocument") : t("syncSource")}
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                className="relative"
+                onClick={() => setSnapshotsOpen(true)}
+                disabled={!source}
+                aria-label={t("manageSnapshots")}
+                title={t("manageSnapshots")}
+              >
+                <History className="size-4" />
+                {source?.active_snapshot_id && (
+                  <span
+                    className="absolute right-1.5 top-1.5 size-2 rounded-full bg-emerald-500"
+                    title={t("snapshotLinked")}
+                  />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {source?.active_snapshot_id
+                ? `${t("manageSnapshots")} · ${t("snapshotLinked")}`
+                : t("manageSnapshots")}
             </TooltipContent>
           </Tooltip>
           <Tooltip>
@@ -369,12 +398,22 @@ export default function SourceDetailPage() {
       </Dialog>
 
       {source && (
-        <RetrievalTestDialog
-          sourceId={source.id}
-          sourceName={source.name}
-          open={retrievalOpen}
-          onOpenChange={setRetrievalOpen}
-        />
+        <>
+          <SourceSnapshotsDialog
+            sourceId={source.id}
+            sourceName={source.name}
+            currentDocumentCount={source.document_count}
+            open={snapshotsOpen}
+            onOpenChange={setSnapshotsOpen}
+            onSourceUpdated={() => void refresh()}
+          />
+          <RetrievalTestDialog
+            sourceId={source.id}
+            sourceName={source.name}
+            open={retrievalOpen}
+            onOpenChange={setRetrievalOpen}
+          />
+        </>
       )}
     </div>
   );

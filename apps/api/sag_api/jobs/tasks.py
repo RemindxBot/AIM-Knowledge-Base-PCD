@@ -1111,6 +1111,9 @@ async def _delete_source_task_unlocked(
     # intent. Capture them before any engine or filesystem cleanup.
     paths = set(payload.get("artifact_paths") or [])
     directories = set(payload.get("candidate_directories") or [])
+    from sag_api.services.source_snapshot_storage import default_source_snapshot_storage
+
+    directories.add(str(default_source_snapshot_storage().source_dir(source_id)))
     document_ids = set(payload.get("document_ids") or [])
     documents = (await session.scalars(select(Document).where(Document.source_id == source_id))).all()
     for document in documents:

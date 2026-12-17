@@ -233,7 +233,12 @@ async def delete_source(
         return await delete_source(session, source_id, upload_dir=upload_dir, job_queue=job_queue)
     await session.refresh(source)
     documents = list(await session.scalars(select(Document).where(Document.source_id == source_id)))
-    paths, directories = set(), {str(Path(upload_dir) / source_id)}
+    from sag_api.services.source_snapshot_storage import default_source_snapshot_storage
+
+    paths, directories = set(), {
+        str(Path(upload_dir) / source_id),
+        str(default_source_snapshot_storage().source_dir(source_id)),
+    }
     for document in documents:
         closure = await _document_cleanup_targets(session, document)
         paths.update(closure["artifact_paths"])

@@ -50,6 +50,12 @@ class SourceStatus(StrEnum):
     DELETE_FAILED = "delete_failed"
 
 
+class SourceSnapshotStatus(StrEnum):
+    CREATING = "creating"
+    READY = "ready"
+    FAILED = "failed"
+
+
 class DocumentStatus(StrEnum):
     PENDING = "pending"        # 已登记，待处理
     LOADING = "loading"        # ingest 中（解析 → 分块 → 入库 → 向量）

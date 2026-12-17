@@ -627,6 +627,9 @@ async def execute_structured_import(
             old_installation.retain_until = datetime.now(UTC) + timedelta(days=settings.octx_rollback_retention_days)
         source.sag_source_config_id = source_config_id
         source.status = SourceStatus.ACTIVE
+        from sag_api.services.source_snapshot_service import invalidate_source_snapshot
+
+        await invalidate_source_snapshot(session, source.id)
 
     source.document_count = imported.counts["documents"]
     source.chunk_count = imported.counts["chunks"]
@@ -838,6 +841,9 @@ async def execute_knowledge_import(
             old_installation.retain_until = datetime.now(UTC) + timedelta(days=settings.octx_rollback_retention_days)
         source.sag_source_config_id = source_config_id
         source.status = SourceStatus.ACTIVE
+        from sag_api.services.source_snapshot_service import invalidate_source_snapshot
+
+        await invalidate_source_snapshot(session, source.id)
     source.document_count = imported.counts["documents"]
     source.chunk_count = imported.counts["chunks"]
     source.event_count = imported.counts["events"]
