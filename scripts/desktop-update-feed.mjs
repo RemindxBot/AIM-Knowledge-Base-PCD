@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dshPackages } from './dsh-release-assets.mjs';
 
 export const MANUAL_CHANNEL = 'desktop-manual-updates';
 const stableTag = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
@@ -65,7 +66,9 @@ async function attachDesktopAssets({ repository, tag, assetsDir, temporary, run 
   const existing = new Set(release.assets.map((asset) => asset.name));
   const upload = (names) => run(['release', 'upload', tag,
     ...names.map((name) => path.join(assetsDir, name)), '--repo', repository]);
-  if (existing.size === 0) {
+  // DSH packages ship with the tag and are outside the desktop checksum manifest.
+  const onlyDsh = existing.size === dshPackages.length && dshPackages.every(({ filename }) => existing.has(filename));
+  if (existing.size === 0 || onlyDsh) {
     // Record the build first. A retry may only fill gaps from the same build.
     await upload([manifest]);
   } else {

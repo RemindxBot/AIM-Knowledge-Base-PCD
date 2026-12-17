@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { dshPackages } from '../dsh-release-assets.mjs';
 
 const root = new URL('../../', import.meta.url);
 const script = new URL('../desktop-update-feed.mjs', import.meta.url);
@@ -75,7 +76,10 @@ test('invalid targets, empty or incomplete payloads fail before publication', as
 });
 
 const stableRelease = { draft: false, prerelease: false, assets: [] };
-const desktopRelease = { ...stableRelease, assets: ['SHA256SUMS.txt', ...installers].map((name) => ({ name, state: 'uploaded' })) };
+const dshRelease = { ...stableRelease, assets: dshPackages.map(({ filename }) => ({ name: filename, state: 'uploaded' })) };
+const desktopRelease = {
+  ...stableRelease, assets: [...dshRelease.assets, ...['SHA256SUMS.txt', ...installers].map((name) => ({ name, state: 'uploaded' }))],
+};
 const updateChannel = { draft: false, prerelease: true, assets: [{ name: 'latest.yml' }, { name: 'latest-mac.yml' }] };
 
 async function publication(t, {
@@ -120,8 +124,8 @@ test('publication rejects another repository before calling GitHub', async (t) =
   assert.equal(calls.length, 0);
 });
 
-test('manual publication attaches installers to a source release before creating the update channel', async (t) => {
-  const { calls, error } = await publication(t, { target: repository.toLowerCase(), channel: null });
+test('manual publication preserves the three DSH packages when attaching installers', async (t) => {
+  const { calls, error } = await publication(t, { target: repository.toLowerCase(), channel: null, published: dshRelease });
   assert.equal(error, undefined);
   const writes = calls.filter((args) => args[0] === 'release');
   assert.deepEqual(writes.map((args) => args.slice(1, 3)), [
@@ -173,6 +177,8 @@ test('unverified or conflicting assets block both installer and feed uploads', a
   for (const [published, reason] of [
     [desktopRelease, /checksums differ/],
     [{ ...stableRelease, assets: [{ name: 'unknown.zip', state: 'uploaded' }] }, /no checksum manifest/],
+    [{ ...stableRelease, assets: dshRelease.assets.slice(1) }, /no checksum manifest/],
+    [{ ...stableRelease, assets: [...dshRelease.assets, { name: 'extra.tgz', state: 'uploaded' }] }, /no checksum manifest/],
     [{ ...stableRelease, assets: [{ name: 'SHA256SUMS.txt', state: 'starter' }] }, /Incomplete release asset/],
   ]) {
     const { calls, error } = await publication(t, { published, remoteChecksums: 'different artifacts' });

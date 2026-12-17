@@ -49,7 +49,7 @@ jobs:
             [[ "$RELEASE_TAG" == "v$version" ]] || { echo "::error::Version and requested tag differ"; exit 1; }
             node scripts/release-public.mjs --verify-latest "$RELEASE_TAG" "$GITHUB_SHA"
             state=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')
-            [[ "$state" == false ]] || { echo "::error::Publish the stable source release first"; exit 1; }
+            [[ "$state" == false ]] || { echo "::error::Publish the stable GitHub release first"; exit 1; }
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -259,7 +259,7 @@ jobs:
               | sort -z \
               | xargs -0 sha256sum
           ) > release-assets/SHA256SUMS.txt
-      - name: Attach installers to the source release and publish the update channel
+      - name: Attach installers to the existing release and publish the update channel
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
