@@ -353,7 +353,9 @@ docs/assets/readme/         README 配图与示意图
 
 ### 本地开发
 
-从仓库根目录分别启动后端和前端。
+Windows 用户可直接查看 [PowerShell 启动命令速查](docs/startup.md)，其中包含 API、Web 和可选的 MinerU 服务。
+
+使用 Bash 时，从仓库根目录分别启动后端和前端。
 
 ```bash
 # 终端 1：API，地址 http://localhost:8000
