@@ -65,7 +65,7 @@ export function renderRead(result: ReadResult): string {
     ? `\n\nRelated events:\n${result.events.map(event => `- ${event.title ?? event.id ?? 'event'}${event.summary ? `: ${event.summary}` : ''}`).join('\n')}`
     : ''
   const continuation = result.nextOffset === undefined
-    ? ''
+    ? '\n\nEnd of this chunk. If the passage is incomplete, use kg_search to find the continuation.'
     : `\n\nIf more text is needed, use kg_read with the same evidence_ref and offset=${result.nextOffset}.`
   return `# ${result.title}\n\n${result.content}${events}${continuation}`
 }

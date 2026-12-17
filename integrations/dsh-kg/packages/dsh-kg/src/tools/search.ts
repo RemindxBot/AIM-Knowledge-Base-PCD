@@ -63,7 +63,7 @@ function renderLocalSearch(value: unknown): string {
     : result.evidences.map((item, index) =>
       `${index + 1}. [${item.sourceName ?? item.sourceId}] ${item.title} (score ${item.score.toFixed(3)})\n   ${item.excerpt}\n   evidence_ref: ${item.evidenceRef}`,
     ).join('\n\n')
-  const more = result.hasMore ? '\n\nMore matches exist. Returned passages are directly citable without a second read.' : ''
+  const more = result.hasMore ? '\n\nMore matches exist.' : ''
   const images = result.images.length === 0 ? '' : '\n\nImages:\n' + result.images.map(renderImage).join('\n')
   return notice + evidence + more + images
 }

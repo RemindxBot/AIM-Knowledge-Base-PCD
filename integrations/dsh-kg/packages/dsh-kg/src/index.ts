@@ -27,20 +27,21 @@ export type { PluginConfig as ConfigType }
 export const name = 'dsh-kg'
 export const inject = ['tools', 'systemPrompt']
 
-const QA_PROMPT = 'For KG questions, follow kg-knowledge-qa when available. '
-  + 'Start with kg_search and answer directly from sufficient excerpts.'
+const QA_PROMPT = [
+  'For KG questions, follow kg-knowledge-qa when available.',
+  'Use kg_search within the requested scope. Cite passages directly when they cover the question.',
+  'Check for missing items in lists and tables. Follow useful leads across chunks by adapting the query, result limit or retrieval method.',
+  'Use kg_read with the exact evidence_ref to inspect a single chunk. It cannot read adjacent chunks.',
+].join(' ')
 
-export const KG_SYSTEM_PROMPT = `Search the configured KG namespaces. ${QA_PROMPT} Use kg_read only for missing text in a specific hit, copying its opaque evidence_ref exactly.`
+export const KG_SYSTEM_PROMPT = `Search the configured KG namespaces. ${QA_PROMPT}`
 
 export const KG_LOCAL_SYSTEM_PROMPT = [
   `Use KG as the user's local knowledge base. ${QA_PROMPT}`,
-  'For ordinary Q&A prefer strategy="vector" unless the user or workspace specifies another strategy or the server default.',
+  'Respect user and workspace strategy choices. strategy="vector" suits semantic search. Omit strategy for the server default.',
   'Search connects automatically. Use the default scope unless restricted.',
-  'Local keyword hits may be excerpts. kg_read can recover omitted text or links within the same chunk. It cannot read adjacent chunks.',
-  'Use kg_read only on request, after explicit truncation or when an excerpt lacks a specific detail needed to answer. Copy the exact evidence_ref from the hit.',
-  'If the cited facts and given inputs suffice to derive the answer, give it now. Search again only for a specific gap or requested wider coverage.',
-  'If an ordinary search finds no relevant hits, retry at most once using an exact identifier from the question or a known alias. Keep the same scope and strategy.',
-  'Reserve kg_status for diagnostics and kg_list_sources for explicit scope resolution or inventory.',
+  'Local keyword hits may be excerpts. kg_read can recover omitted text or links within the same chunk.',
+  'Use kg_status for diagnostics and kg_list_sources to resolve knowledge base IDs or list available sources.',
   'Transform supplied text directly. To display a located KG image, call kg_read_image with its exact asset URL.',
   'Only manage sources and documents on request. Document deletion requires user approval.',
 ].join(' ')

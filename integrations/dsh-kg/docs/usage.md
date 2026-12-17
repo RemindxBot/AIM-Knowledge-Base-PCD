@@ -80,15 +80,15 @@ To display an image, call `kg_read_image` with the exact `imageUrl` from an imag
 
 ## Question-answering skill
 
-The companion [kg-knowledge-qa skill](../../../skills/kg-knowledge-qa/SKILL.md) prefers `vector` for ordinary local Q&A, matching the Web agent's usual strategy. Reuse the previous answer's citations when applying the same rule. Search afresh for a new question or scope.
+The [kg-knowledge-qa skill](../../../skills/kg-knowledge-qa/SKILL.md) adapts retrieval to the question and the available evidence. It respects the user's scope, depth and call limits. Otherwise the skill sets no fixed number of rounds or calls. It can answer from sufficient evidence or follow promising leads to resolve gaps.
 
 | Request | When to continue or answer |
 | --- | --- |
-| Ordinary question or simple comparison | Search once. Allow at most one follow-up to fill a specific gap or, if nothing relevant matched, to focus the query on an exact identifier from the question or a known alias. Keep the same scope and strategy. |
-| Cross-chapter reasoning, checking a calculation or resolving a conflict | Search two independent topics together. Follow dependent leads in order, normally within three searches total. Stop when supported. Cite both sides of unresolved conflicts. |
-| “Find as much evidence as possible” or “broaden the search” | Start another round for independent support or a counterexample within scope. Follow only leads that add evidence, normally up to five searches total. Keep the same sources and strategy. Avoid automatic limit increases. |
+| List categories, steps or table entries | Check the introduction, numbering, last item and following text in the same source. If the list breaks at a chunk boundary, search for the continuation using distinctive wording, known items or the section heading. |
+| Compare sources, check a calculation or resolve a conflict | Independent searches can run in parallel. Check applicable conditions, distinguish quotations from deductions and cite both sides of unresolved conflicts. |
+| Broaden the search | Look for missing passages, independent support or counterexamples. Retain the existing KB and document restrictions unless the user changes them. |
 
-Two parallel searches count as one round and two calls. A pair followed by one search, or a single search followed by a pair, uses two rounds and three calls. For a typical cross-chapter question, answer at that point and identify any remaining gap. These counts guide the model. Explicit limits and scope take precedence. A request to avoid broadening stays on the ordinary path. Once a formula and its conditions are supported, cite the formula and label the derived result. There is no need to find a worked example with identical inputs.
+For example, a textbook introduces a list of categories and the chunk ends with a semicolon after item 2. Increasing the `kg_read` offset cannot reach the next chunk. Use `kg_search` in the relevant KB with the original wording and known items, then check the other hits from that section. If the ending remains unavailable, report the verified items and leave the total open.
 
 ### Choosing search parameters
 
@@ -96,18 +96,18 @@ The Web agent can select a strategy through a persona or global JEV settings. As
 
 | `kg_search` argument | Selection |
 | --- | --- |
-| `query` | Required, nonblank. The local API accepts up to 4,000 characters. Include the subject, conditions, proper names and exact identifiers. After a relevant hit, target only missing relations on follow-up. |
+| `query` | Required, nonblank. The local API accepts up to 4,000 characters. Include the subject, conditions, proper names and exact identifiers. Distinctive wording from a hit can guide follow-up searches. |
 | `source_ids` (local) | Supply up to 256 selected KB IDs in a nonempty array. Use `kg_list_sources` to resolve a named KB before searching. Put book titles in `query`. Omit this array only for unrestricted KB scope. |
 | `strategy` (local) | Prefer `vector` for semantic Q&A. Use `multi_es_fast` for lexical entity matching and multi-hop events without LLM reranking, `multi` for relationship expansion with LLM reranking, or `multi_jev` for configured JEV scoring. Both `multi_es_fast` and `multi_jev` require lexical search support. |
 | `namespaces` (embedded) | Array of configured namespace IDs. Omit to search all configured namespaces. |
 | `mode` (embedded) | Omit to use `defaultMode`, normally `fast` for vector search. Choose `precise` for full expansion. |
 | `limit` | Maximum evidence items per request. Local accepts integers 1 through 50 and defaults to the server's `top_k`. Embedded accepts positive integers, capped at `maxResults` (default 20). Omitting it uses that cap. |
 
-Omit `limit` for ordinary local Q&A. Use 8 per independent topic, focused follow-up or ordinary embedded query. Use 12 when several relations must share a single query. For example, search axial elongation and shaft twist in the same turn with 8 hits each. Skip the redundant overview query.
+For lists, comparisons or passages spanning chunks, consider a larger `limit` from the start. If results repeat, drift off topic or leave gaps, adjust the query, result count or retrieval strategy. The numbers in the examples below are illustrative.
 
-The skill numbers sources used in the answer and reuses a number for repeated citations. When a usable link to the original is available, the answer can link to it. Otherwise, the citation includes a number, the book or document title and the most specific known location, such as `[1] Exhibition Guide · Section 2.3 · Figure 2-3 Floor plan`. An `evidence_ref` is a tool argument and cannot be opened in a browser. For routine Q&A the skill requests at most 2,000 characters on a read. Explicit full-text requests can use larger pages within the configured limit.
+The skill numbers sources used in the answer and reuses a number for repeated citations. When a usable link to the original is available, the answer can link to it. Otherwise, the citation includes a number, the book or document title and the most specific known location, such as `[1] Exhibition Guide · Section 2.3 · Figure 2-3 Floor plan`. An `evidence_ref` is a tool argument and cannot be opened in a browser.
 
-When asked to show a figure, the skill directs the model to embed the image path supplied by DSH in the answer. On Windows, start with the drive letter, as in `![Floor plan](<C:/My Files/plan.png>)`. If the host supplies no usable path, expand the `kg_read_image` tool result to view the returned attachment.
+When asked to show a figure, the skill directs the model to embed the image path supplied by DSH in the answer. It can also show an original figure that clarifies a structure, process or comparison. On Windows, start with the drive letter, as in `![Floor plan](<C:/My Files/plan.png>)`. If the host supplies no usable path, expand the `kg_read_image` tool result to view the returned attachment.
 
 ### Knowledge bases, documents and hits
 
