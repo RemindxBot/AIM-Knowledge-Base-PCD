@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { connect } from 'node:net'
 import { createInterface } from 'node:readline'
+import { parseArgs } from 'node:util'
 
 // A pnpm lifecycle provides the CLI entry point, including on Windows where pnpm is a .cmd shim.
 function runPnpm(args, options) {
@@ -15,9 +16,14 @@ function runPnpm(args, options) {
   return execFileSync('pnpm', args, options)
 }
 
+const { values: { 'with-web-integrations': withWebIntegrations, 'pack-destination': output } } = parseArgs({
+  options: { 'with-web-integrations': { type: 'boolean' }, 'pack-destination': { type: 'string' } },
+})
+// A release must contain only the archives installed below, never leftovers from a previous build.
+const destination = output ? resolve(output) : await mkdtemp(join(tmpdir(), 'dsh-kg-pack-'))
+if (output) await mkdir(destination)
 runPnpm(['run', 'build'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['--check', 'packages/dsh-kg/lib/dsh-kg-cli.js'], { stdio: 'inherit' })
-const destination = await mkdtemp(join(tmpdir(), 'dsh-kg-pack-'))
 runPnpm(['--filter', '@aim-lab/dsh-kg', 'pack', '--pack-destination', destination], { stdio: 'inherit' })
 const archive = (await readdir(destination)).find(file => file.endsWith('.tgz'))
 if (!archive) throw new Error('package archive was not created')
@@ -314,11 +320,14 @@ async function checkWebProfile(expectInvalidMode) {
 }
 
 const { composeEntries, createRuntimeResolution, loadProfileDirectory } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-app-boot')).href)
-const withWebIntegrations = process.argv.includes('--with-web-integrations')
 if (withWebIntegrations) {
   const brand = JSON.parse(await readFile('../dsh-brand/package.json', 'utf8'))
-  installBundle(resolve('../dsh-brand/artifacts', `aim-lab-dsh-brand-${brand.version}.tgz`))
-  installBundle(resolve('../dsh-no-web-search-preset'))
+  const brandArchive = `aim-lab-dsh-brand-${brand.version}.tgz`
+  await copyFile(join('../dsh-brand/artifacts', brandArchive), join(destination, brandArchive))
+  installBundle(join(destination, brandArchive))
+  const preset = JSON.parse(await readFile('../dsh-no-web-search-preset/package.json', 'utf8'))
+  runPnpm(['--dir', '../dsh-no-web-search-preset', 'pack', '--pack-destination', destination], { stdio: 'inherit' })
+  installBundle(join(destination, `local-dsh-no-web-search-preset-${preset.version}.tgz`))
 }
 const loadedProfile = loadProfileDirectory('dsh-kg-pack', profileDir, host.anchor)
 assert.deepEqual(loadedProfile.skippedBundles, [], 'The host skipped a bundle in the clean Web profile')

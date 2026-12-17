@@ -12,7 +12,7 @@ dsh-kg 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) �
 
 先启动 KG，准备 Node.js 24.22.3 和 pnpm 11.7.0。如果尚未安装 dsh，可以运行 `npm install --global @deepseek-ai/dsh@0.3.0-rc.2`。
 
-在安装包所在目录执行以下命令。
+从 [GitHub Releases](https://github.com/boyanilu/AIM-Knowledge-Base/releases) 下载 `aim-lab-dsh-kg-*.tgz`，在下载目录执行以下命令。请按实际文件名调整版本号。
 
 ```sh
 dsh plugin --profile web add ./aim-lab-dsh-kg-0.0.4.tgz
