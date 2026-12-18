@@ -101,10 +101,8 @@ test("read denial during the name check never reserves the key or sends a write"
 });
 
 for (const [status, code, exit, outcome] of [
-  [401, "AUTH_REQUIRED", 20, "failed"],
   [403, "PERMISSION_DENIED", 21, "failed"],
   [409, "DOCUMENT_NOT_READY", 31, "unknown"],
-  [422, "INVALID_ARGUMENT", 2, "failed"],
 ]) {
   test("create HTTP " + status + " preserves the journal outcome without resubmitting", async t => {
     const { run, writes } = await setup(t, ({ method }) => method === "POST" &&

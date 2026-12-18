@@ -1,25 +1,14 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFile, rm, rmdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { mockSag } from "./support/mock-sag.mjs";
+import { mockDevice, api, client, expires, identity } from "./support/device.mjs";
 
-const client = "/demo/client/v1";
-const api = client + "/api";
 const source = "mock_source_16", document = "mock_document_16";
 const route = api + "/sources/" + source + "/documents/" + document + "/reprocess";
 const key = "device-reprocess-016";
 const lookup = client + "/operations/" + key;
-const expires = "2099-01-01T00:00:00Z";
-const session = {
-  session_id: "synthetic-session", generation: 1, scope: "test", user: { id: "test-user", name: "Test" },
-  access_expires_at: expires, refresh_expires_at: expires, absolute_expires_at: expires,
-};
-const info = {
-  protocol: "client-v1", deployment: "standard", server_id: "test-server", api_base_path: api,
-  auth_methods: ["device_code"], verification_uri: null,
-};
 const receipt = {
   id: "job_16", type: "process_document", source_id: source, document_id: document,
   status: "queued", progress: 0, attempts: 0, error: null, operation_id: "op_16",
@@ -29,27 +18,11 @@ const finished = {
   ...receipt, status: "succeeded", progress: 1, attempts: 1, started_at: expires, finished_at: expires,
 };
 const jobPath = api + "/jobs/" + receipt.id;
-const identity = [["GET", client + "/session", true], ["GET", client + "/info", false]];
-
-// The temporary home must pass the normal Windows journal ACL check.
-const nodeArgs = process.platform !== "win32" ? [] : ["--import", "data:text/javascript," +
-  encodeURIComponent("import {join} from 'node:path'; process.env.PATH = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0');")];
 
 async function fixture(t, confirmationRequired = false) {
-  const calls = [], writes = [];
+  const writes = [];
   const issued = randomBytes(32).toString("base64url");
-  let home;
-  t.after(async () => {
-    if (!home) return;
-    await rm(join(home, "personal-operations.json"), { force: true });
-    for (const dir of [".personal-locks", "AppData/Roaming", "AppData"]) {
-      await rmdir(join(home, dir)).catch(error => { if (error.code !== "ENOENT") throw error; });
-    }
-  });
-  const mock = await mockSag(t, ({ method, path, body }, authenticated) => {
-    calls.push([method, path, authenticated]);
-    if (path === client + "/session") return { body: session };
-    if (path === client + "/info") return { body: info };
+  const mock = await mockDevice(t, ({ method, path, body, operationKey }) => {
     if (path === jobPath) return { body: finished };
     if (path === lookup) return { body: {
       operation_id: receipt.operation_id, status: "completed", http_status: 200, response: receipt,
@@ -58,18 +31,14 @@ async function fixture(t, confirmationRequired = false) {
     const matched = body?.confirmation_token === issued && Object.keys(body).length === 1;
     const expired = confirmationRequired === "expired";
     const challenge = expired || (confirmationRequired && !matched);
-    return {
-      status: challenge ? 409 : 200,
-      stream(res) {
-        writes.push({ correctKey: res.req.headers["idempotency-key"] === key, empty: body === null, matched });
-        res.end(JSON.stringify(challenge ? { error: {
-          code: "document_restart_required", restart_reason: "confirmation_expired",
-          message: "Confirmation required " + issued, confirmation_token: issued,
-        } } : receipt));
-      },
-    };
-  }, { profile: { apiBasePath: api, authMode: "device" }, nodeArgs });
-  home = mock.home;
+    writes.push({ correctKey: operationKey === key, empty: body === null, matched });
+    if (!challenge) return { body: receipt };
+    return { status: 409, body: { error: {
+      code: "document_restart_required", restart_reason: "confirmation_expired",
+      message: "Confirmation required " + issued, confirmation_token: issued,
+    } } };
+  });
+  const { home, calls } = mock;
   function checkPrivate(value) {
     assert.equal(value.includes(issued), false, "Restart confirmation was disclosed");
     assert.doesNotMatch(value, /mock-sag-only|synthetic-session|authorization:|bearer /i);

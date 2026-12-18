@@ -1,8 +1,5 @@
 artifacts/
 node_modules/
 *.tgz
-*.zip
 /dist/
-/metafile.json
-/skill/scripts/sag-knowledge.cjs
 .npmrc

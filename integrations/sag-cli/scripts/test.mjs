@@ -9,13 +9,8 @@ const { cli } = await import("../tests/support/entry.mjs");
 const root = fileURLToPath(new URL("../", import.meta.url));
 const tests = readdirSync(new URL("../tests/", import.meta.url))
   .filter(name => name.endsWith(".test.mjs")).sort();
-// Only the device tests requiring serialized access to Windows ACLs belong here.
-// device-write-regression.test.mjs deliberately runs in the regular group.
-const serial = [
-  "profile-isolation",
-  "device-operation-regression", "device-job-wait", "device-source-create",
-  "device-upload", "device-ingest", "device-reprocess", "device-delete",
-].map(name => name + ".test.mjs");
+// Session and journal tests exercise Windows ACLs. Keep them serialized.
+const serial = tests.filter(name => name === "profile-isolation.test.mjs" || name.startsWith("device-"));
 const regular = tests.filter(name => !serial.includes(name));
 
 function run(args) {

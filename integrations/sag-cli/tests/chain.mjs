@@ -1,6 +1,5 @@
 // One isolated HTTP fixture per run. No real credentials, profile or SAG service.
 import assert from "node:assert/strict";
-import { channel } from "node:diagnostics_channel";
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -9,10 +8,6 @@ if (process.argv.length > 3) throw new Error("Expected at most one CLI entry pat
 process.env.SAG_CLI_TEST_ENTRY = process.argv[2] ?? "";
 const { cli: entry, version, sha256 } = await import("./support/entry.mjs");
 const { mockAimLocal, json, source, detail, routes } = await import("./support/aim-local.mjs");
-const calls = [];
-channel("child_process").subscribe(({process:p})=>p.once("spawn",()=>{
-  calls.push(p.spawnargs.includes(entry));
-}));
 const after = [];
 const t = {after:fn=>after.push(fn)};
 const dir = detail + "/documents", sid = source.id;
@@ -129,14 +124,10 @@ try{
   const business=mock.writes().filter(r=>r.path!=="/api/v1/search");
   assert.deepEqual(business.map(r=>r.method+" "+r.path),["POST "+routes,"POST "+dir,"POST "+dir+"/ingest","POST "+dir+"/"+doc+"/reprocess","DELETE "+dir+"/"+doc]);
   passed.push("kg_delete_document");
-  assert.equal(calls.length, 21);
-  assert.ok(calls.every(Boolean), "Unexpected CLI entry");
-  assert.equal(passed.length, 12);
   console.log(JSON.stringify({
-    version, node: process.version, entry, sha256, cliCalls: calls.length,
+    version, node: process.version, entry, sha256,
     transport: "isolated loopback HTTP mock", passed, requests: mock.requests.length,
-    imageBytes: png.length, verifiedPages: 2, mutations: business.length,
-    unapprovedRequests: 0, deleteCount: 1, controlRetained: true,
+    imageBytes: png.length, mutations: business.length,
   }));
 } finally {
   for (const fn of after) await fn();

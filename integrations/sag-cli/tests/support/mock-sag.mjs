@@ -17,7 +17,7 @@ const loader = moduleUrl("export async function resolve(s,c,n) {return s === '@n
 const keychain = moduleUrl("import {register} from 'node:module';register(" + JSON.stringify(loader) + ");");
 
 // Run the compiled CLI against a test-only API, without the user's profile.
-export async function mockSag(t, respond, { basePath = "", profile, offline = false, nodeArgs = [] } = {}) {
+export async function mockSag(t, respond, { basePath = "", profile, offline = false, nodeArgs = [], journal = false } = {}) {
   const requests = [];
   const server = createServer(async (req, res) => {
     let bodyData;
@@ -35,9 +35,10 @@ export async function mockSag(t, respond, { basePath = "", profile, offline = fa
       return;
     }
     const request = { method: req.method, path: req.url, body: bodyData };
+    if (req.headers["idempotency-key"]) request.operationKey = req.headers["idempotency-key"];
     requests.push(request);
     const authenticated = req.headers.authorization === "Bearer mock-sag-only";
-    const { status = 200, body, headers, stall, stream } = respond(request, authenticated);
+    const { status = 200, body, headers, stall, stream } = await respond(request, authenticated);
     res.writeHead(status, { "Content-Type": "application/json", ...headers });
     if (stream) return stream(res);
     if (stall) {
@@ -71,6 +72,12 @@ export async function mockSag(t, respond, { basePath = "", profile, offline = fa
   }
   t.after(async () => {
     if (profile) await unlink(config);
+    // Windows PowerShell can create empty directories while checking ACLs.
+    if (journal && process.platform === "win32") {
+      for (const name of ["AppData/Roaming", "AppData"]) {
+        await rmdir(join(home, name)).catch(error => { if (error.code !== "ENOENT") throw error; });
+      }
+    }
     await rmdir(home);
   });
   const env = Object.fromEntries(
@@ -80,7 +87,9 @@ export async function mockSag(t, respond, { basePath = "", profile, offline = fa
   );
   Object.assign(env, {
     ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
-    PATH: home, // The mock doctor must not start Docker or any external tools.
+    // File sessions and operation journals verify Windows ACLs.
+    PATH: journal && process.platform === "win32"
+      ? join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0") : home,
     HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
     SAG_CLI_CONFIG: config,
     ...(profile ? {} : { SAG_URL: origin + basePath }),
@@ -93,7 +102,7 @@ export async function mockSag(t, respond, { basePath = "", profile, offline = fa
       const named = profile && args.includes("--profile");
       const preload = named ? ["--import", keychain] : [];
       const result = await exec(process.execPath, [...preload, ...nodeArgs, cli, ...args], {
-        env: named ? { ...env, SAG_TOKEN: undefined } : env, cwd: home, windowsHide: true, timeout: 15000,
+        env: named ? { ...env, SAG_TOKEN: undefined } : env, cwd: home, windowsHide: true, timeout: journal ? 45000 : 15000,
       });
       return { code: 0, ...result };
     } catch (error) {

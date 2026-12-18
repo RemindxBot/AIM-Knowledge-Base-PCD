@@ -78,7 +78,7 @@ test("discovery uses the loopback API path independently of export version metad
     "http://private@localhost/api/v1", "http://127.1/api/v1", "http://127.0.0.999/api/v1",
     "http://127.0.0.1:0/api/v1", "http://localhost/x/../api/v1", "http://localhost/%2e%2e/api/v1",
     "http://localhost//api/v1", "http://localhost/api/v1?", "http://localhost/api/v1#private",
-    "file:///api/v1", "http://localhost", "http://localhost/mcp", undefined, null, {},
+    "file:///api/v1", "http://localhost", "http://localhost/other", undefined, null, {},
   ]) {
     await publish(file, apiUrl);
     await conflict(env);

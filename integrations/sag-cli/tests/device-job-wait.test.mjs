@@ -1,25 +1,14 @@
 import assert from "node:assert/strict";
-import { readFile, rm, rmdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { mockSag } from "./support/mock-sag.mjs";
+import { mockDevice, api, expires, identity } from "./support/device.mjs";
 
-const client = "/demo/client/v1";
-const api = client + "/api";
 const docs = api + "/sources/A/documents";
 const jobPath = api + "/jobs/J";
 const key = "synthetic-wait-key";
 const content = "private-synthetic-body";
 const sensitive = /private-synthetic-body|mock-sag-only|synthetic-session|authorization:|bearer /i;
-const expires = "2099-01-01T00:00:00Z";
-const session = {
-  session_id: "synthetic-session", generation: 1, scope: "test", user: { id: "test-user", name: "Test" },
-  access_expires_at: expires, refresh_expires_at: expires, absolute_expires_at: expires,
-};
-const info = {
-  protocol: "client-v1", deployment: "standard", server_id: "test-server", api_base_path: api,
-  auth_methods: ["device_code"], verification_uri: null,
-};
 const document = {
   id: "D", source_id: "A", operation_id: "O", filename: "text.txt", content_type: "text/plain",
   size_bytes: content.length, status: "pending", chunk_count: 0, event_count: 0, progress: 0,
@@ -31,30 +20,14 @@ const job = {
 };
 const lookupJob = ["GET", jobPath, true];
 
-// Only make Windows PowerShell available to the CLI's journal ACL verifier.
-const nodeArgs = process.platform !== "win32" ? [] : ["--import", "data:text/javascript," +
-  encodeURIComponent("import {join} from 'node:path'; process.env.PATH = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0');")];
-
 async function ingest(t, receipt, reads, respond, exit = 0) {
-  const calls = [];
-  let home;
-  t.after(async () => {
-    if (!home) return;
-    await rm(join(home, "personal-operations.json"), { force: true });
-    for (const dir of [".personal-locks", "AppData/Roaming", "AppData"]) {
-      await rmdir(join(home, dir)).catch(error => { if (error.code !== "ENOENT") throw error; });
-    }
-  });
-  const mock = await mockSag(t, ({ method, path, body }, authenticated) => {
-    calls.push([method, path, authenticated]);
-    if (path === client + "/session") return { body: session };
-    if (path === client + "/info") return { body: info };
+  const mock = await mockDevice(t, ({ method, path, body }) => {
     if (method === "POST" && path === docs + "/ingest" && body?.text === content) {
       return { status: 201, body: receipt };
     }
     return respond(path) ?? { status: 404 };
-  }, { profile: { apiBasePath: api, authMode: "device" }, nodeArgs });
-  home = mock.home;
+  });
+  const { home, calls } = mock;
   const result = await mock.run("document", "ingest", "--source", "A", "--text", content,
     "--operation-key", key, "--wait", "--timeout", "5000", "--json");
   assert.doesNotMatch(result.stdout + result.stderr, sensitive);
@@ -63,7 +36,7 @@ async function ingest(t, receipt, reads, respond, exit = 0) {
   assert.equal(result.code, exit, output.error?.message);
   assert.equal(output.ok, exit === 0);
   assert.deepEqual(calls, [
-    ["GET", client + "/session", true], ["GET", client + "/info", false],
+    ...identity,
     ["POST", docs + "/ingest", true], ...reads,
   ]);
   // A failed follow-up read must not reopen a confirmed submission.

@@ -1,198 +1,39 @@
-# SAG CLI User Guide
+# Use personal SAG with Codex and Claude Code
 
-`@zleap-ai/sag-cli` is the official command-line client for SAG knowledge bases. From your terminal it lets you:
+[简体中文](sag-cli.md) · [Build and test](../integrations/sag-cli/README.en.md) · [Personal skill](../skills/sag-cli/SKILL.md)
 
-- Sign in to and validate a running SAG instance;
-- Inspect sources and document processing status, and search knowledge directly;
-- Verify the local Docker SAG knowledge-base MCP and wire it into Codex and Claude Code with a single command.
+Both agents run the CLI in a terminal. Start SAG and make sure the OS account running the agent can reach the service.
 
-## Is this tool for you
+## Build and sign in
 
-- You already have a SAG instance (local Docker or remote HTTP) and want to query, diagnose, and expose it to coding agents from the terminal.
-- You are developing or operating SAG and need diagnostics such as `doctor` and `mcp test`.
-- You want to use SAG for retrieval inside Codex or Claude Code without hand-writing an MCP config.
+From the repository root, use Node.js 24 and npm. On Windows you can use `npm.cmd`.
 
-## Prerequisites
-
-| Task                                 | Requirement                                                               |
-| ------------------------------------ | ------------------------------------------------------------------------- |
-| Install and run the CLI              | Node.js **≥ 20.19**                                                       |
-| Sign in and search via the HTTP API  | A reachable SAG origin (e.g. `http://localhost:8000`)                      |
-| Use the local Docker token-less path | Docker CLI, with a SAG API container running `sag_api.mcp.server` locally |
-| Wire into Codex                      | Codex CLI (≥ 0.145) installed                                             |
-| Wire into Claude Code                | Claude Code (≥ 2.1) installed                                             |
-
-**How to sign in**: `sag auth login --name "Your name"` is for the default `SAG_AUTH_MODE=local`. With `password` mode, sign in through the SAG web UI first, then provide the issued token to the CLI through `SAG_TOKEN`. The CLI prefers the OS credential store (macOS Keychain, Windows Credential Manager, Linux Secret Service).
-
-## Install
-
-```bash
-npm install --global @zleap-ai/sag-cli
-sag --help
-sag version
+```sh
+npm --prefix integrations/sag-cli ci --ignore-scripts
+npm --prefix integrations/sag-cli run build
+node ./integrations/sag-cli/dist/cli.js --json version
+node ./integrations/sag-cli/dist/cli.js --json auth status
 ```
 
-## Quick start: pick the path that fits you
+If necessary, run `node ./integrations/sag-cli/dist/cli.js auth login` yourself. Enter your existing name in local mode or approve the device in your browser in password mode. Check `data.authenticated` and `data.user.id` with `auth status`. Use the same `--profile` or `--url` for each command when working with multiple accounts or deployments.
 
-The CLI offers two independent paths. Pick one based on your situation.
+## Invoke the skill
 
-### Path A: Local Docker, no token required (recommended for local dev)
+Try this prompt from the repository root.
 
-Requires a SAG API container running locally in Docker. The CLI discovers the container, talks to it over stdio MCP via `docker exec`, and never needs the JWT.
+> Read skills/sag-cli/SKILL.md. Use the local personal CLI to find the label requirements in the Assembly Manual knowledge base. Check the original text and cite your sources. Only read the data.
 
-```bash
-# 1. Verify the local Docker SAG MCP works
-sag mcp test
+For automatic discovery, copy the same [SKILL.md](../skills/sag-cli/SKILL.md) to the appropriate project location. Review any existing file before replacing it.
 
-# 2. Wire it into an agent (either or both)
-sag agent connect codex
-sag agent connect claude-code
+| Host | Project file | Invocation in a new session |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/sag-cli/SKILL.md` | `$sag-cli` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/sag-cli/SKILL.md` | `/sag-cli` |
 
-# 3. Check status any time
-sag agent status
-```
+Allow the agent to run Node.js and reach the selected SAG service. Keep credentials out of chat, skills and the repository.
 
-Scope to a single source with `--source-id`:
+## Use an archive in another project
 
-```bash
-sag mcp test --source-id <source-id>
-sag agent connect codex --source-id <source-id>
-```
-
-Preview the plan with `--dry-run` before writing anything:
-
-```bash
-sag agent connect codex --dry-run
-```
-
-Undo an integration:
-
-```bash
-sag agent disconnect codex
-```
-
-### Path B: HTTP API direct sign-in (across machines, or no Docker)
-
-Authenticate and search against SAG's HTTP API directly.
-
-```bash
-# 1. Register a SAG instance
-sag profile add local http://localhost:8000
-sag profile use local
-
-# 2. Sign in through SAG's existing login API
-sag auth login --name "Your name"
-sag auth status
-
-# 3. Health check and browse
-sag doctor
-sag source list
-sag document status --source <source-id>
-
-# 4. Search
-sag search "how to wire MCP" --source <source-id> --top-k 5
-```
-
-A profile stores only `scheme://host[:port]`. The `/api/v1` prefix is added by the CLI — do not put it in the URL yourself.
-
-## Command reference
-
-```text
-sag version
-sag auth login | status | logout
-sag profile add | list | use | show | remove
-sag doctor
-sag source list | get | status
-sag document list | get | status
-sag search <query>
-sag outline <document-id>
-sag grep <pattern>
-sag read <document-id>
-sag get-entity <name>
-sag mcp test
-sag agent list
-sag agent connect <codex | claude-code>
-sag agent status [codex | claude-code]
-sag agent disconnect <codex | claude-code>
-```
-
-Common examples:
-
-```bash
-sag profile list --json
-sag source get <source-id>
-sag document list --source <source-id>
-sag search "how to wire MCP" --source <source-id> --strategy multi
-sag mcp test --container sag-api-1 --timeout 15000
-sag agent connect claude-code --name sag-knowledge-local
-```
-
-## Global options
-
-```text
---profile <name>   Select a profile
---url <origin>     Override the SAG origin for one command
---json             Emit stable JSON (schema: sag.cli.v1)
---quiet            Print only the essential value
---yes              Confirm a safe local configuration operation
-```
-
-## Environment variables and resolution order
-
-Priority: **CLI flag > environment variable > current profile > local default probe**.
-
-```bash
-SAG_URL=http://localhost:8000
-SAG_TOKEN=<jwt>
-SAG_PROFILE=local
-```
-
-Profile storage locations:
-
-| Platform | Path                                                                      |
-| -------- | ------------------------------------------------------------------------- |
-| macOS    | `~/Library/Application Support/sag-cli/config.yaml`                       |
-| Linux    | `$XDG_CONFIG_HOME/sag-cli/config.yaml` or `~/.config/sag-cli/config.yaml` |
-| Windows  | `%APPDATA%\sag-cli\config.yaml`                                           |
-
-Agent-integration managed state is kept in `managed-connections.yaml` (mode `0600`). Do not edit it by hand.
-
-## Agent integration safety
-
-- SAG CLI **never** writes the JWT into agent configuration. The local Docker path needs no token at all.
-- The default MCP entry name is `sag-knowledge-<profile>`, or `sag-knowledge-local` when no profile is active.
-- The CLI only removes MCP entries it created whose fingerprint is unchanged. Same-name user entries and external edits block overwrite and delete.
-- `--dry-run` shows the plan only; `--yes` skips confirmation but never skips conflict checks.
-
-### Image search results
-
-An `/api/v1/sources/...` image path returned by MCP is relative to the current SAG origin. It is neither a public URL nor a local file path. Resolve it with `new URL(imageUrl, apiUrl).toString()`; `apiUrl` can be `http://127.0.0.1:8000/api/v1`, and the image path's leading `/` correctly reuses the `http://127.0.0.1:8000` origin.
-
-Fetching an image over HTTP uses a different channel from MCP transport. When the resource endpoint requires authentication, use the `Authorization: Bearer <SAG_TOKEN>` HTTP header:
-
-```bash
-curl \
-  -H "Authorization: Bearer ${SAG_TOKEN}" \
-  "http://127.0.0.1:8000/api/v1/sources/default/assets/book.assets/images/figure.png?publication=pub-1" \
-  --output figure.png
-```
-
-Never put tokens in URLs, Markdown, or tool output.
-
-## JSON output and exit codes
-
-Under `--json`, both success and failure use a fixed schema:
-
-```json
-{ "schema": "sag.cli.v1", "ok": true, "data": {} }
-```
-
-```json
-{
-  "schema": "sag.cli.v1",
-  "ok": false,
-  "error": { "code": "AUTH_REQUIRED", "message": "No SAG token is configured" }
-}
-```
-
-Tokens never appear in JSON, logs, or error output. Full error and exit codes live in the [CLI architecture docs](https://github.com/Zleap-AI/sag-cli).
+1. Run `npm --prefix integrations/sag-cli run pack` here. Find the local `.tgz` under `integrations/sag-cli/artifacts/`.
+2. In your project run `npm install --no-save --ignore-scripts <local-archive-path>`. Check the entry with `node ./node_modules/@zleap-ai/sag-cli/dist/cli.js --json version`.
+3. Copy the skill from `node_modules/@zleap-ai/sag-cli/dist/skills/sag-cli/`. Check the identity with the same executable before using `--json source list`, `--json search "labels" --source A` and `--json read-chunk --evidence-ref REF`. Replace A and REF with the verified source ID and the reference returned by search.

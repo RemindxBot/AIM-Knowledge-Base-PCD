@@ -130,19 +130,6 @@ function renderSearch(value: Record<string, unknown>, options?: SearchDisplayOpt
   return `${lines.join("\n\n")}\n`;
 }
 
-function renderLocalMcp(value: Record<string, unknown>): string {
-  const container = isRecord(value.container) ? value.container : {};
-  const tools = Array.isArray(value.tools) ? value.tools : [];
-  return `${[
-    "SAG MCP: PASS",
-    `Container: ${String(container.name ?? "unknown")}`,
-    `Health: ${String(container.health ?? "unknown")}`,
-    `Protocol: ${String(value.protocolVersion ?? "unknown")} (${String(value.era ?? "unknown")})`,
-    `Tools: ${tools.length}`,
-    `Knowledge: ${value.listSourcesCallable ? "list_sources callable" : "unavailable"}`,
-  ].join("\n")}\n`;
-}
-
 function renderOutline(value: Record<string, unknown>): string {
   const filename = typeof value.filename === "string" ? value.filename : "Unknown";
   const items = Array.isArray(value.outline) ? value.outline.filter(isRecord) : [];
@@ -281,14 +268,6 @@ export function renderPersonalHuman(
   }
   if (isRecord(value) && "entity_id" in value && "context" in value) {
     return renderEntityContext(value);
-  }
-  if (
-    isRecord(value) &&
-    value.provider === "docker-stdio" &&
-    "protocolVersion" in value &&
-    "container" in value
-  ) {
-    return renderLocalMcp(value);
   }
   return renderFallbackHuman(value, false);
 }

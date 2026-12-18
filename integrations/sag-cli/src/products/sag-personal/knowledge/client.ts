@@ -2,6 +2,15 @@ import { SagSdkError } from "@zleap-ai/sag-sdk";
 import {
   SagClient as SdkSagClient,
   type SagClientOptions,
+  type SagDocument,
+  type SagEntityContext,
+  type SagGrepResponse,
+  type SagOutline,
+  type SagReadResponse,
+  type SagReady,
+  type SagRoot,
+  type SagSource,
+  type SagUser,
   type SagCapabilities,
   type SagSearchResponse,
   type SearchInput,
@@ -17,18 +26,6 @@ import {
 
 import { CliError, exitCodes, type CliErrorCode } from "../../../shared/cli/errors.js";
 import { isRecord } from "../../../shared/output/human.js";
-import type {
-  SagDocument,
-  SagEntityContext,
-  SagGrepResponse,
-  SagMcpDescriptor,
-  SagOutline,
-  SagReadResponse,
-  SagReady,
-  SagRoot,
-  SagSource,
-  SagUser,
-} from "./schemas.js";
 
 export type { SagClientOptions, SearchInput };
 
@@ -64,10 +61,6 @@ export class SagClient {
 
   login(name: string): Promise<{ accessToken: string; user: SagUser }> {
     return this.#call(() => this.#sdk.login(name));
-  }
-
-  mcpDescriptor(): Promise<SagMcpDescriptor> {
-    return this.#call(() => this.#sdk.mcpDescriptor());
   }
 
   listSources(): Promise<SagSource[]> {

@@ -4,17 +4,9 @@ import { toPersonalCliError, type SagClient } from "../knowledge/client.js";
 import { loginLocalProfile, usesLocalProfile } from "../knowledge/local-write.js";
 import { Option, type Command } from "commander";
 
-import type { CliCommandTopology } from "../../../shared/cli/topology.js";
 import { CliError, exitCodes } from "../../../shared/cli/errors.js";
 import { success } from "../../../shared/cli/result.js";
 import { renderJson } from "../../../shared/output/json.js";
-import {
-  connectLocalAgent,
-  disconnectLocalAgent,
-  listAgentHosts,
-  statusLocalAgents,
-} from "../agent-integration/commands.js";
-import type { PersonalAgentId } from "../agent-integration/adapter.js";
 import { login, logout, status } from "../authentication/auth.js";
 import { queryCapabilities } from "../diagnostics/capabilities.js";
 import { runDoctor } from "../diagnostics/doctor.js";
@@ -34,7 +26,6 @@ import {
   type SearchStrategy,
 } from "../knowledge/search.js";
 import { getSource, listSources, sourceStatus } from "../knowledge/source.js";
-import { localMcpDoctorChecks, testLocalMcp } from "../local-mcp/service.js";
 import { createRuntimeContext, loginHint } from "../runtime-context.js";
 import type { PersonalSagRuntime } from "../runtime.js";
 
@@ -47,19 +38,19 @@ interface GlobalOptions {
   url?: string;
 }
 
-function commandOptions(topology: CliCommandTopology): GlobalOptions {
-  return topology.program.opts<GlobalOptions>();
+function commandOptions(program: Command): GlobalOptions {
+  return program.opts<GlobalOptions>();
 }
 
 function emit(
-  topology: CliCommandTopology,
+  program: Command,
   runtime: PersonalSagRuntime,
   data: unknown,
   searchDisplay?: SearchDisplayOptions,
 ): void {
-  const options = commandOptions(topology);
+  const options = commandOptions(program);
   if (options.output === "ndjson") {
-    runtime.writeNdjson?.(data);
+    runtime.writeNdjson(data);
     return;
   }
   runtime.writeStdout(
@@ -70,12 +61,12 @@ function emit(
 }
 
 async function personalContext(
-  topology: CliCommandTopology,
+  program: Command,
   runtime: PersonalSagRuntime,
   purpose?: "login" | "status" | "logout" | "doctor",
   verificationUri?: string,
 ) {
-  const options = commandOptions(topology);
+  const options = commandOptions(program);
   return createRuntimeContext<SagClient>({
     purpose,
     verificationUri,
@@ -104,43 +95,11 @@ function parsePositiveInteger(value: string): number {
   return parsed;
 }
 
-function parseAgent(value: string): PersonalAgentId {
-  if (value === "codex" || value === "claude-code") return value;
-  throw new CliError("INVALID_ARGUMENT", `Unsupported Agent: ${value}`, {
-    exitCode: exitCodes.invalidArgument,
-    hint: "Choose codex or claude-code.",
-  });
-}
-
-async function selectedProfileName(
-  topology: CliCommandTopology,
-  runtime: PersonalSagRuntime,
-): Promise<string> {
-  const options = commandOptions(topology);
-  if (options.profile) {
-    await runtime.configStore.getProfile(options.profile);
-    return options.profile;
-  }
-  return (await runtime.configStore.load()).currentProfile ?? "local";
-}
-
-async function selectedServerName(
-  topology: CliCommandTopology,
-  runtime: PersonalSagRuntime,
-  explicitName?: string,
-): Promise<{ profile: string; serverName: string }> {
-  const profile = await selectedProfileName(topology, runtime);
-  return {
-    profile,
-    serverName: explicitName ?? `sag-knowledge-${profile}`,
-  };
-}
-
 function addProfileCommands(
-  topology: CliCommandTopology,
+  program: Command,
   runtime: PersonalSagRuntime,
 ): void {
-  const profile = topology.program
+  const profile = program
     .command("profile")
     .description("Manage SAG profiles");
   profile
@@ -198,7 +157,7 @@ function addProfileCommands(
         },
       ) => {
         emit(
-          topology,
+          program,
           runtime,
           await runtime.configStore.addProfile(name, url, {
             ...(options.deployment ? { deployment: options.deployment } : {}),
@@ -220,41 +179,41 @@ function addProfileCommands(
       },
     );
   profile.command("list").action(async () => {
-    emit(topology, runtime, await runtime.configStore.listProfiles());
+    emit(program, runtime, await runtime.configStore.listProfiles());
   });
   profile
     .command("use")
     .argument("<name>")
     .action(async (name: string) => {
-      emit(topology, runtime, await runtime.configStore.useProfile(name));
+      emit(program, runtime, await runtime.configStore.useProfile(name));
     });
   profile
     .command("show")
     .argument("[name]")
     .action(async (name?: string) => {
-      emit(topology, runtime, await runtime.configStore.getProfile(name));
+      emit(program, runtime, await runtime.configStore.getProfile(name));
     });
   profile
     .command("remove")
     .argument("<name>")
     .action(async (name: string) => {
       if (
-        !commandOptions(topology).yes &&
+        !commandOptions(program).yes &&
         !(await runtime.confirm(`Remove profile ${name}?`))
       ) {
-        emit(topology, runtime, { removed: null, cancelled: true });
+        emit(program, runtime, { removed: null, cancelled: true });
         return;
       }
       await runtime.configStore.removeProfile(name);
-      emit(topology, runtime, { removed: name });
+      emit(program, runtime, { removed: name });
     });
 }
 
 function addAuthCommands(
-  topology: CliCommandTopology,
+  program: Command,
   runtime: PersonalSagRuntime,
 ): void {
-  const auth = topology.program.command("auth").description("Manage SAG credentials");
+  const auth = program.command("auth").description("Manage SAG credentials");
   auth
     .command("login")
     .option("--name <name>", "Exact existing local SAG name (a different name may rename the local user)")
@@ -266,7 +225,7 @@ function addAuthCommands(
     .option("--client-name <name>", "Device name shown by the SAG server", "SAG CLI")
     .action(
       async (options: { name?: string; browser?: boolean; clientName: string; webUrl?: string }) => {
-        const context = await personalContext(topology, runtime, "login", options.webUrl);
+        const context = await personalContext(program, runtime, "login", options.webUrl);
         if (context.session) {
           if (options.name !== undefined)
             throw new CliError("INVALID_ARGUMENT", "Select the SAG account in the browser for device login", {
@@ -289,18 +248,18 @@ function addAuthCommands(
               options.clientName,
             );
             if (attempt.approvalRequired === false) {
-              runtime.writeStderr?.(
+              runtime.writeStderr(
                 "Recovering the previously approved device session.\n",
               );
             } else {
-              runtime.writeStderr?.(
+              runtime.writeStderr(
                 `Approve ${attempt.userCode} at ${attempt.verificationUri}\n`,
               );
-              if (options.browser !== false && runtime.openBrowser)
+              if (options.browser !== false)
                 await runtime
                   .openBrowser(attempt.verificationUri)
                   .catch(() =>
-                    runtime.writeStderr?.(
+                    runtime.writeStderr(
                       "Open the approval URL manually to continue.\n",
                     ),
                   );
@@ -311,7 +270,7 @@ function addAuthCommands(
             process.once("SIGTERM", abort);
             try {
               emit(
-                topology,
+                program,
                 runtime,
                 await context.session.completeAuthorization(attempt, {
                   signal: controller.signal,
@@ -340,7 +299,7 @@ function addAuthCommands(
             exitCode: exitCodes.authRequired,
           });
         emit(
-          topology,
+          program,
           runtime,
           await login({
             credentialRef: context.credentialRef,
@@ -365,10 +324,10 @@ function addAuthCommands(
       },
     );
   auth.command("status").action(async () => {
-    const context = await personalContext(topology, runtime, "status");
+    const context = await personalContext(program, runtime, "status");
     const showStatus = <T extends { authenticated: boolean }>(result: T) => {
       const { detectedMode, url } = context.connection;
-      emit(topology, runtime, detectedMode ? {
+      emit(program, runtime, detectedMode ? {
         ...result, url, mode: detectedMode,
         ...(!result.authenticated ? { hint: loginHint(context.connection) } : {}),
       } : result);
@@ -403,9 +362,9 @@ function addAuthCommands(
     );
   });
   auth.command("logout").action(async () => {
-    const context = await personalContext(topology, runtime, "logout");
+    const context = await personalContext(program, runtime, "logout");
     if (context.connection.environmentToken) {
-      emit(topology, runtime, {
+      emit(program, runtime, {
         authenticated: true,
         staticOverride: true,
         hint: "Unset SAG_TOKEN to stop using the static access override; saved authorization was retained.",
@@ -415,7 +374,7 @@ function addAuthCommands(
     if (context.session) {
       try {
         await context.session.revoke();
-        emit(topology, runtime, {
+        emit(program, runtime, {
           authenticated: false,
           credentialRef: context.credentialRef,
         });
@@ -425,7 +384,7 @@ function addAuthCommands(
       }
     }
     emit(
-      topology,
+      program,
       runtime,
       await logout({
         credentialRef: context.credentialRef,
@@ -467,16 +426,15 @@ function separateImageUrl(root: Command, child: Command): void {
 }
 
 function addKnowledgeCommands(
-  topology: CliCommandTopology,
+  program: Command,
   runtime: PersonalSagRuntime,
 ): void {
-  const program = topology.program;
   program.command("doctor").action(async () => {
-    const context = await personalContext(topology, runtime, "doctor");
+    const context = await personalContext(program, runtime, "doctor");
     if (context.connection.profile?.authMode === "device" || context.connection.detectedMode === "password") {
       const info = await context.client.clientInfo!();
       const current = await context.client.currentSession!();
-      emit(topology, runtime, {
+      emit(program, runtime, {
         status: "pass",
         url: context.connection.url,
         protocol: info.protocol,
@@ -502,7 +460,7 @@ function addKnowledgeCommands(
       return;
     }
     emit(
-      topology,
+      program,
       runtime,
       await runDoctor(
         context.client,
@@ -512,9 +470,6 @@ function addKnowledgeCommands(
             ? { profileName: context.connection.profileName }
             : {}),
         },
-        runtime.localMcpAvailable === false
-          ? undefined
-          : () => localMcpDoctorChecks(runtime.localMcp, { timeoutMs: 15_000 }),
       ),
     );
   });
@@ -523,28 +478,28 @@ function addKnowledgeCommands(
     .command("capabilities")
     .description("Show SAG service capabilities, source counts and verified access")
     .action(async () => {
-      const context = await personalContext(topology, runtime);
-      emit(topology, runtime, await queryCapabilities(context));
+      const context = await personalContext(program, runtime);
+      emit(program, runtime, await queryCapabilities(context));
     });
 
   const source = program.command("source").description("Inspect SAG sources");
   source.command("list").action(async () => {
-    const context = await personalContext(topology, runtime);
-    emit(topology, runtime, await listSources(context.client));
+    const context = await personalContext(program, runtime);
+    emit(program, runtime, await listSources(context.client));
   });
   source
     .command("get")
     .argument("<source-id>")
     .action(async (sourceId: string) => {
-      const context = await personalContext(topology, runtime);
-      emit(topology, runtime, await getSource(context.client, sourceId));
+      const context = await personalContext(program, runtime);
+      emit(program, runtime, await getSource(context.client, sourceId));
     });
   source
     .command("status")
     .argument("[source-id]")
     .action(async (sourceId: string | undefined) => {
-      const context = await personalContext(topology, runtime);
-      emit(topology, runtime, await sourceStatus(context.client, sourceId));
+      const context = await personalContext(program, runtime);
+      emit(program, runtime, await sourceStatus(context.client, sourceId));
     });
 
   const document = program.command("document").description("Inspect SAG documents");
@@ -553,27 +508,27 @@ function addKnowledgeCommands(
     .command("list")
     .option("--source <source-id>", sourceHelp)
     .action(async (options: { source?: string }) => {
-      const context = await personalContext(topology, runtime);
+      const context = await personalContext(program, runtime);
       const sourceId = await selectDocumentSource(context, options.source);
-      emit(topology, runtime, await listDocuments(context.client, sourceId));
+      emit(program, runtime, await listDocuments(context.client, sourceId));
     });
   document
     .command("get")
     .argument("<document-id>")
     .option("--source <source-id>", sourceHelp)
     .action(async (documentId: string, options: { source?: string }) => {
-      const context = await personalContext(topology, runtime);
+      const context = await personalContext(program, runtime);
       const sourceId = await selectDocumentSource(context, options.source, documentId);
-      emit(topology, runtime, await getDocument(context.client, sourceId, documentId));
+      emit(program, runtime, await getDocument(context.client, sourceId, documentId));
     });
   document
     .command("status")
     .argument("[document-id]")
     .option("--source <source-id>", sourceHelp)
     .action(async (documentId: string | undefined, options: { source?: string }) => {
-      const context = await personalContext(topology, runtime);
+      const context = await personalContext(program, runtime);
       const sourceId = await selectDocumentSource(context, options.source, documentId);
-      emit(topology, runtime, await documentStatus(context.client, sourceId, documentId));
+      emit(program, runtime, await documentStatus(context.client, sourceId, documentId));
     });
 
   program
@@ -597,9 +552,9 @@ function addKnowledgeCommands(
             exitCode: exitCodes.invalidArgument,
           });
         }
-        const context = await personalContext(topology, runtime);
+        const context = await personalContext(program, runtime);
         emit(
-          topology,
+          program,
           runtime,
           await searchKnowledge(context, query, {
             ...(options.source !== undefined ? { sourceIds: options.source } : {}),
@@ -619,9 +574,9 @@ function addKnowledgeCommands(
     .argument("<document-id>")
     .requiredOption("--source <source-id>")
     .action(async (documentId: string, options: { source: string }) => {
-      const context = await personalContext(topology, runtime);
+      const context = await personalContext(program, runtime);
       emit(
-        topology,
+        program,
         runtime,
         await outline(context.client, options.source, documentId),
       );
@@ -632,9 +587,9 @@ function addKnowledgeCommands(
     .requiredOption("--source <source-id>")
     .option("--limit <number>", "Maximum result count", parseInteger)
     .action(async (pattern: string, options: { source: string; limit?: number }) => {
-      const context = await personalContext(topology, runtime);
+      const context = await personalContext(program, runtime);
       emit(
-        topology,
+        program,
         runtime,
         await grep(context.client, options.source, pattern, options.limit),
       );
@@ -650,9 +605,9 @@ function addKnowledgeCommands(
         documentId: string,
         options: { source: string; offset?: number; limit?: number },
       ) => {
-        const context = await personalContext(topology, runtime);
+        const context = await personalContext(program, runtime);
         emit(
-          topology,
+          program,
           runtime,
           await read(
             context.client,
@@ -675,8 +630,8 @@ function addKnowledgeCommands(
       + DEFAULT_MAX_READ_CHARS + ")")
     .action(async (options: ChunkOptions) => {
       const request = parseChunkRequest(options);
-      const context = await personalContext(topology, runtime);
-      emit(topology, runtime, await readChunk(context, request));
+      const context = await personalContext(program, runtime);
+      emit(program, runtime, await readChunk(context, request));
     });
   program.hook("preSubcommand", separateImageUrl);
   program
@@ -685,146 +640,32 @@ function addKnowledgeCommands(
     .requiredOption("--url <image-url>", "SAG image URL from search or read-chunk")
     .requiredOption("--dest <file>", "New local file in an existing directory (no overwrite)")
     .action(async (options: { url: string; dest: string }) => {
-      const context = await personalContext(topology, runtime);
-      emit(topology, runtime, await readImage(context.clientOptions, options.url, options.dest));
+      const context = await personalContext(program, runtime);
+      emit(program, runtime, await readImage(context.clientOptions, options.url, options.dest));
     });
   program
     .command("get-entity")
     .argument("<name>")
     .requiredOption("--source <source-id>")
     .action(async (name: string, options: { source: string }) => {
-      const context = await personalContext(topology, runtime);
+      const context = await personalContext(program, runtime);
       emit(
-        topology,
+        program,
         runtime,
         await getEntityContext(context.client, options.source, name),
       );
     });
 }
 
-function addLocalMcpCommand(
-  topology: CliCommandTopology,
-  runtime: PersonalSagRuntime,
-): void {
-  topology.mcp
-    .command("test")
-    .option("--source-id <source-id>")
-    .option("--container <name-or-id>")
-    .option("--timeout <milliseconds>", "MCP timeout", parsePositiveInteger, 15_000)
-    .action(
-      async (options: { sourceId?: string; container?: string; timeout: number }) => {
-        emit(
-          topology,
-          runtime,
-          await testLocalMcp(runtime.localMcp, {
-            ...(options.sourceId ? { sourceId: options.sourceId } : {}),
-            ...(options.container ? { container: options.container } : {}),
-            timeoutMs: options.timeout,
-          }),
-        );
-      },
-    );
-}
-
-function addAgentCommands(
-  topology: CliCommandTopology,
-  runtime: PersonalSagRuntime,
-): void {
-  const agent = topology.program
-    .command("agent")
-    .description("Manage Agent MCP connections");
-  agent.command("list").action(async () => {
-    emit(topology, runtime, await listAgentHosts(runtime.localMcp));
-  });
-  agent
-    .command("connect")
-    .argument("<agent>", "codex or claude-code", parseAgent)
-    .option("--source-id <source-id>")
-    .option("--container <name-or-id>")
-    .option("--name <server-name>")
-    .option("--timeout <milliseconds>", "MCP timeout", parsePositiveInteger, 15_000)
-    .option("--dry-run", "Show the plan without changing configuration")
-    .action(
-      async (
-        agentId: PersonalAgentId,
-        options: {
-          sourceId?: string;
-          container?: string;
-          name?: string;
-          timeout: number;
-          dryRun?: boolean;
-        },
-      ) => {
-        const selection = await selectedServerName(topology, runtime, options.name);
-        emit(
-          topology,
-          runtime,
-          await connectLocalAgent(runtime.localMcp, {
-            agent: agentId,
-            serverName: selection.serverName,
-            profile: selection.profile,
-            ...(options.sourceId ? { sourceId: options.sourceId } : {}),
-            ...(options.container ? { container: options.container } : {}),
-            timeoutMs: options.timeout,
-            dryRun: options.dryRun ?? false,
-            yes: commandOptions(topology).yes ?? false,
-            confirm: runtime.confirm,
-            now: () => new Date(),
-          }),
-        );
-      },
-    );
-  agent
-    .command("status")
-    .argument("[agent]", "codex or claude-code", parseAgent)
-    .option("--name <server-name>")
-    .action(
-      async (agentId: PersonalAgentId | undefined, options: { name?: string }) => {
-        const selection = await selectedServerName(topology, runtime, options.name);
-        emit(
-          topology,
-          runtime,
-          await statusLocalAgents(runtime.localMcp, {
-            ...(agentId ? { agent: agentId } : {}),
-            serverName: selection.serverName,
-          }),
-        );
-      },
-    );
-  agent
-    .command("disconnect")
-    .argument("<agent>", "codex or claude-code", parseAgent)
-    .option("--name <server-name>")
-    .action(async (agentId: PersonalAgentId, options: { name?: string }) => {
-      const selection = await selectedServerName(topology, runtime, options.name);
-      emit(
-        topology,
-        runtime,
-        await disconnectLocalAgent(runtime.localMcp, {
-          agent: agentId,
-          serverName: selection.serverName,
-          yes: commandOptions(topology).yes ?? false,
-          confirm: runtime.confirm,
-        }),
-      );
-    });
-}
-
 export function registerPersonalSagCommands(
-  topology: CliCommandTopology,
+  program: Command,
   runtime: PersonalSagRuntime,
 ): void {
-  addProfileCommands(topology, runtime);
-  addAuthCommands(topology, runtime);
-  addKnowledgeCommands(topology, runtime);
-  registerPersonalWrites(topology, runtime, {
-    context: () => personalContext(topology, runtime),
-    emit: (value) => emit(topology, runtime, value),
+  addProfileCommands(program, runtime);
+  addAuthCommands(program, runtime);
+  addKnowledgeCommands(program, runtime);
+  registerPersonalWrites(program, runtime, {
+    context: () => personalContext(program, runtime),
+    emit: (value) => emit(program, runtime, value),
   });
-  if (!topology.mcp.parent) {
-    topology.mcp.copyInheritedSettings(topology.program);
-    topology.program.addCommand(topology.mcp);
-  }
-  addLocalMcpCommand(topology, runtime);
-  addAgentCommands(topology, runtime);
 }

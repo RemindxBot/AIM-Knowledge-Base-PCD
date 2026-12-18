@@ -9,22 +9,11 @@ import { list } from "tar";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const artifacts = join(root, "artifacts");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const { skillFiles } = JSON.parse(readFileSync(new URL("./assets.json", import.meta.url), "utf8"));
 const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 // Validate the actual archive independently of npm's files globs and Git ignores.
 async function verifyArchive(archive) {
-  const required = new Set([
-    "package.json", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
-    "README.md", "README.en.md", "dist/cli.js", "dist/cli.d.ts",
-    "dist/skill-cli.cjs", "dist/sag-knowledge.zip",
-    ...skillFiles.map((name) => "skill/" + name),
-    "skills/sag-mcp/SKILL.md", "skills/sag-mcp/references/cli-reference.md",
-    "skills/sag-mcp/references/tool-safety.md", "docs/sag-personal-agent.zh-CN.md",
-    "docs/sdk/README.md", "docs/sdk/README.en.md",
-    ...["architecture", "compatibility", "development", "release"].flatMap((name) =>
-      ["docs/" + name + ".md", "docs/" + name + ".zh-CN.md"]),
-  ]);
+  const required = new Set(["package.json", "README.md", ...pkg.files]);
   const entries = [];
   await list({
     file: archive,

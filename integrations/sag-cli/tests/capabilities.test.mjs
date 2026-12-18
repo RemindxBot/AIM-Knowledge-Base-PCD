@@ -274,24 +274,20 @@ test("timeout while listing sources does not claim the service is offline", asyn
 
 test("legacy source list and doctor retain their sag.cli.v1 result shapes", async (t) => {
   const routes = {
-    "/": { name: "SAG", version: "1.4.0", docs: "/docs" },
+    "/": { name: "SAG", version: "0.0.4", docs: "/docs" },
     "/api/v1/system/ready": { status: "ready", db: true },
     "/api/v1/auth/me": { id: "user", email: "user@example.invalid", name: "Tester" },
     [sourcesPath]: [source],
     "/api/v1/sources/A/documents": [],
-    "/api/v1/system/mcp": {
-      name: "mock", scope: "test", source_count: 1, tools: ["list_sources"],
-      http: { transport: "http", url: "http://127.0.0.1/mcp", headers: {} },
-    },
   };
   const { run, requests } = await mockSag(t, ({ path }) => ({ body: routes[path] }));
   assert.deepEqual(success(await run("source", "list", "--json")), [source]);
   assertRoutes(requests, [sourcesPath]);
   const doctor = success(await run("doctor", "--json"));
-  assert.equal(doctor.sagVersion, "1.4.0");
+  assert.equal(doctor.sagVersion, "0.0.4");
   assert.equal(doctor.summary.sources, 1);
   assert.equal(doctor.summary.documents, 0);
-  assert.equal(doctor.summary.mcpTools, 1);
+  assert.deepEqual(doctor.checks.map(c => c.name), ["service", "readiness", "authentication", "sources", "documents"]);
   assert.equal(doctor.checks[0].code, "SAG_REACHABLE");
   assertRoutes(requests.slice(1), Object.keys(routes));
 });

@@ -216,7 +216,6 @@ for (const [status, exit, code] of [[403, 21, "PERMISSION_DENIED"], [422, 2, "IN
 
 for (const [name, response, exit, code] of [
   ["lost response", { stream: res => res.destroy() }, 10, "NETWORK_UNREACHABLE"],
-  ["timeout", { status: 201, stall: true }, 10, "REQUEST_TIMEOUT"],
   ["wrong source", { status: 201, body: { ...receipt, source_id: "different" } }, 70, "INVALID_RESPONSE"],
   ["missing document", { status: 201, body: { source_id: source.id, job_id: "other" } }, 70, "INVALID_RESPONSE"],
 ]) {

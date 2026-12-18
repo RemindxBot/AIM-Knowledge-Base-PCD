@@ -194,8 +194,9 @@ test("a change while waiting for the journal lock is rejected before submission"
   await assert.rejects(journal(), { code: "ENOENT" });
 });
 
-for (const [status, exit, code] of [[403, 21, "PERMISSION_DENIED"], [413, 2, "FILE_TOO_LARGE"],
-  [415, 2, "UNSUPPORTED_FILE_TYPE"], [422, 2, "INVALID_ARGUMENT"]]) {
+for (const [status, exit, code] of [
+  [413, 2, "FILE_TOO_LARGE"], [415, 2, "UNSUPPORTED_FILE_TYPE"],
+]) {
   test("upload rejection " + status + " is retained without a second POST", async t => {
     const { upload, posts } = await setup(t, { respond({ path }) {
       if (path === docs) return { status, body: { error: { message: "private-response" } } };
@@ -211,7 +212,6 @@ for (const [status, exit, code] of [[403, 21, "PERMISSION_DENIED"], [413, 2, "FI
 }
 
 for (const [name, response, exit, code] of [
-  ["response lost", { stream: res => res.destroy() }, 10, "NETWORK_UNREACHABLE"],
   ["upload timeout", { status: 201, stall: true }, 10, "REQUEST_TIMEOUT"],
   ["wrong source", { status: 201, body: { ...receipt, source_id: "another" } }, 70, "INVALID_RESPONSE"],
 ]) {

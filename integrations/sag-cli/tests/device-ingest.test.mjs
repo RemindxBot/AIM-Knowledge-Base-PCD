@@ -1,28 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { mockSag } from "./support/mock-sag.mjs";
+import { mockDevice, api, expires, identity } from "./support/device.mjs";
 
-const client = "/demo/client/v1";
-const api = client + "/api";
 const source = "test_15";
 const target = api + "/sources/" + source + "/documents/ingest";
 const key = "synthetic-ingest-015";
-const expires = "2099-01-01T00:00:00Z";
-const session = {
-  session_id: "synthetic-session", generation: 1, scope: "test", user: { id: "test-user", name: "Test" },
-  access_expires_at: expires, refresh_expires_at: expires, absolute_expires_at: expires,
-};
-const info = {
-  protocol: "client-v1", deployment: "standard", server_id: "test-server", api_base_path: api,
-  auth_methods: ["device_code"], verification_uri: null,
-};
 const sensitive = /private-|模拟 输入|mock-sag-only|synthetic-session|authorization:|bearer /i;
-
-// Only make Windows PowerShell available to the CLI's journal ACL verifier.
-const nodeArgs = process.platform !== "win32" ? [] : ["--import", "data:text/javascript," +
-  encodeURIComponent("import {join} from 'node:path'; process.env.PATH = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0');")];
 
 for (const [flag, filename, input, denied] of [
   ["--text-file", "模拟 输入.md", {
@@ -45,29 +30,13 @@ for (const [flag, filename, input, denied] of [
       status: "pending", chunk_count: 0, event_count: 0, progress: 0, token_usage: 0, error: null,
       created_at: expires, updated_at: expires,
     };
-    const calls = [], keys = [];
-    let home;
-    t.after(async () => {
-      if (!home) return;
-      for (const file of [filename, "personal-operations.json"]) await rm(join(home, file), { force: true });
-      for (const dir of [".personal-locks", "AppData/Roaming", "AppData"]) {
-        await rmdir(join(home, dir)).catch(error => { if (error.code !== "ENOENT") throw error; });
-      }
-    });
-    const mock = await mockSag(t, ({ method, path }, authenticated) => {
-      calls.push([method, path, authenticated]);
-      if (path === client + "/session") return { body: session };
-      if (path === client + "/info") return { body: info };
-      if (method === "POST" && path === target) return {
-        status: denied ? 403 : 201,
-        stream(res) {
-          keys.push(res.req.headers["idempotency-key"]);
-          res.end(JSON.stringify(denied ? { error: { message: content, code: content } } : receipt));
-        },
-      };
+    const mock = await mockDevice(t, ({ method, path }) => {
+      if (method === "POST" && path === target) return denied
+        ? { status: 403, body: { error: { message: content, code: content } } }
+        : { status: 201, body: receipt };
       return { status: 404 };
-    }, { profile: { apiBasePath: api, authMode: "device" }, nodeArgs });
-    home = mock.home;
+    }, { files: [filename] });
+    const { home, calls } = mock;
     const file = join(home, filename);
     await writeFile(file, content, "utf8");
     const result = await mock.run("document", "ingest", "--source", source, flag, file,
@@ -83,10 +52,10 @@ for (const [flag, filename, input, denied] of [
       assert.equal(output.error.details.outcome, "failed");
     } else assert.deepEqual(output.data, { ...receipt, operationKey: key });
     assert.deepEqual(calls, [
-      ["GET", client + "/session", true], ["GET", client + "/info", false], ["POST", target, true],
+      ...identity, ["POST", target, true],
     ]);
     assert.deepEqual(mock.requests[2].body, input);
-    assert.deepEqual(keys, [key]);
+    assert.equal(mock.requests[2].operationKey, key);
 
     const journal = await readFile(join(home, "personal-operations.json"), "utf8");
     assert.doesNotMatch(journal, sensitive);

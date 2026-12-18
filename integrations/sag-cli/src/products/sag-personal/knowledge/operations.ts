@@ -3,7 +3,7 @@ import type {
   SagGrepResponse,
   SagOutline,
   SagReadResponse,
-} from "./schemas.js";
+} from "@zleap-ai/sag-sdk/personal";
 
 export interface KnowledgeClient {
   outline(sourceId: string, documentId: string): Promise<SagOutline>;

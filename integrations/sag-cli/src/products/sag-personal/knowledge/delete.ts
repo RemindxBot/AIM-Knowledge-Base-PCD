@@ -30,7 +30,9 @@ const blocked = (message: string) => new CliError("DOCUMENT_NOT_READY", message,
   exitCode: exitCodes.documentNotReady,
 });
 
-async function listedTarget(client: SagClient, target: Target, signal?: AbortSignal) {
+type DeleteClient = Pick<SagClient, "listDocuments" | "getSource" | "getDocument">;
+
+async function listedTarget(client: DeleteClient, target: Target, signal?: AbortSignal) {
   const rows = await client.listDocuments(target.sourceId, { signal });
   if (rows.some(row => row.source_id !== target.sourceId)) throw badResponse();
   const matches = rows.filter(row => row.id === target.documentId);
@@ -47,7 +49,7 @@ function displayName(name: string) {
 // The UI decision belongs to this exact source and file. Do not persist names
 // or approval state. A replay uses the original receipt without a new write.
 export async function approveDocumentDelete(
-  client: SagClient, target: Target, approve: DeleteApproval, signal?: AbortSignal,
+  client: DeleteClient, target: Target, approve: DeleteApproval, signal?: AbortSignal,
 ) {
   const { sourceId, documentId } = target;
   try {

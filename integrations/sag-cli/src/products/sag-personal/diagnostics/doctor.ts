@@ -1,12 +1,11 @@
-import type { DocumentStatusTotals } from "@zleap-ai/sag-sdk/personal";
 import type {
+  DocumentStatusTotals,
   SagDocument,
-  SagMcpDescriptor,
   SagReady,
   SagRoot,
   SagSource,
   SagUser,
-} from "../knowledge/schemas.js";
+} from "@zleap-ai/sag-sdk/personal";
 import { toCliError } from "../../../shared/cli/errors.js";
 
 export interface DoctorClient {
@@ -15,7 +14,6 @@ export interface DoctorClient {
   me(): Promise<SagUser>;
   listSources(): Promise<SagSource[]>;
   listDocuments(sourceId: string): Promise<SagDocument[]>;
-  mcpDescriptor(): Promise<SagMcpDescriptor>;
 }
 
 export type CheckStatus = "pass" | "warn" | "fail";
@@ -26,14 +24,7 @@ export interface DoctorCheck {
     | "readiness"
     | "authentication"
     | "sources"
-    | "documents"
-    | "mcp"
-    | "docker"
-    | "sagContainer"
-    | "mcpEntrypoint"
-    | "mcpProtocol"
-    | "mcpTools"
-    | "mcpKnowledge";
+    | "documents";
   status: CheckStatus;
   code: string;
   detail: string;
@@ -50,7 +41,6 @@ export interface DoctorReport {
     sources: number;
     documents: number;
     documentStatuses: DocumentStatusTotals;
-    mcpTools: number;
   };
 }
 
@@ -100,36 +90,6 @@ function overallStatus(checks: DoctorCheck[]): CheckStatus {
   return "pass";
 }
 
-function sagVersionCheck(name: string, version: string): DoctorCheck {
-  const match = /^(\d+)\.(\d+)(?:\.|$)/u.exec(version);
-  if (!match) {
-    return {
-      name: "service",
-      status: "warn",
-      code: "SAG_VERSION_UNVERIFIED",
-      detail: `${name} ${version}`,
-      hint: "This SAG version could not be checked against >=1.4.0 <2.0.0.",
-    };
-  }
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  if (major !== 1 || minor < 4) {
-    return {
-      name: "service",
-      status: "fail",
-      code: "SAG_VERSION_INCOMPATIBLE",
-      detail: `${name} ${version} is outside the supported range >=1.4.0 <2.0.0`,
-      hint: "Use a compatible SAG version or upgrade SAG CLI.",
-    };
-  }
-  return {
-    name: "service",
-    status: "pass",
-    code: "SAG_REACHABLE",
-    detail: `${name} ${version}`,
-  };
-}
-
 function documentDetail(total: number, statuses: DocumentStatusTotals): string {
   const displayOrder = [
     "ready",
@@ -150,7 +110,6 @@ function documentDetail(total: number, statuses: DocumentStatusTotals): string {
 export async function runDoctor(
   client: DoctorClient,
   input: { url: string; profileName?: string },
-  localMcpChecks?: () => Promise<DoctorCheck[]>,
 ): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   let sagVersion: string | undefined;
@@ -158,12 +117,14 @@ export async function runDoctor(
   let sources: SagSource[] | undefined;
   const documentStatuses = emptyDocumentStatuses();
   let documentCount = 0;
-  let mcpTools = 0;
 
   try {
     const root = await client.root();
     sagVersion = root.version;
-    checks.push(sagVersionCheck(root.name, root.version));
+    checks.push({
+      name: "service", status: "pass", code: "SAG_REACHABLE",
+      detail: root.name + " " + root.version,
+    });
   } catch (error) {
     checks.push(errorCheck("service", error));
   }
@@ -209,7 +170,6 @@ export async function runDoctor(
     const reason = "Skipped because authentication failed";
     checks.push(skippedCheck("sources", reason));
     checks.push(skippedCheck("documents", reason));
-    checks.push(skippedCheck("mcp", reason));
   } else {
     try {
       sources = await client.listSources();
@@ -266,27 +226,6 @@ export async function runDoctor(
         checks.push(errorCheck("documents", error));
       }
     }
-
-    try {
-      const descriptor = await client.mcpDescriptor();
-      mcpTools = descriptor.tools.length;
-      checks.push({
-        name: "mcp",
-        status: "pass",
-        code: "MCP_DESCRIPTOR_READY",
-        detail: `${mcpTools} tools via ${descriptor.http.transport}`,
-      });
-    } catch (error) {
-      checks.push(errorCheck("mcp", error));
-    }
-  }
-
-  if (localMcpChecks) {
-    try {
-      checks.push(...(await localMcpChecks()));
-    } catch (error) {
-      checks.push(errorCheck("docker", error));
-    }
   }
 
   return {
@@ -299,7 +238,6 @@ export async function runDoctor(
       sources: sources?.length ?? 0,
       documents: documentCount,
       documentStatuses,
-      mcpTools,
     },
   };
 }

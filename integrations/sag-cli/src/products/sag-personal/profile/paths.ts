@@ -25,10 +25,3 @@ export function defaultConfigPath(options: ConfigPathOptions = {}): string {
   }
   return path.join(defaultAppConfigDirectory("sag-cli", options), "config.yaml");
 }
-
-export function defaultManagedConnectionsPath(options: ConfigPathOptions = {}): string {
-  return path.join(
-    path.dirname(defaultConfigPath(options)),
-    "managed-connections.yaml",
-  );
-}

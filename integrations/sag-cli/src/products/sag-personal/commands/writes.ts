@@ -3,16 +3,14 @@ import type { Command } from "commander";
 import {
   inspectPersonalUpload,
   type PersonalWriteOptions,
-  type SagClient as SdkClient,
 } from "@zleap-ai/sag-sdk/personal";
 import { CliError, exitCodes } from "../../../shared/cli/errors.js";
-import type { CliCommandTopology } from "../../../shared/cli/topology.js";
-import type { PersonalSagRuntime, CliSagClient } from "../runtime.js";
+import type { PersonalSagRuntime } from "../runtime.js";
 import type { RuntimeContext } from "../runtime-context.js";
 import {
   PersonalOperationStore, operationDigest, rejectedSubmission,
 } from "../knowledge/operation-store.js";
-import { toPersonalCliError } from "../knowledge/client.js";
+import { toPersonalCliError, type SagClient } from "../knowledge/client.js";
 import { milliseconds, queryJob, waitForSubmission } from "../knowledge/jobs.js";
 import { usesLocalProfile } from "../knowledge/local-write.js";
 import { createLocalSource } from "../knowledge/local-source.js";
@@ -26,7 +24,7 @@ interface WriteFlags {
   timeout?: number;
 }
 interface Hooks {
-  context(): Promise<RuntimeContext<CliSagClient>>;
+  context(): Promise<RuntimeContext<SagClient>>;
   emit(value: unknown): void;
 }
 const invalid = (message: string) =>
@@ -42,12 +40,12 @@ function flags(command: Command, wait = false) {
       .option("--timeout <milliseconds>", "Job wait deadline", integer);
   return command;
 }
-function writable(context: RuntimeContext<CliSagClient>): SdkClient {
+function writable(context: RuntimeContext<SagClient>): SagClient {
   if (!context.clientOptions.apiBasePath?.endsWith("/client/v1/api"))
     throw invalid(
       "Personal writes require a client-v1 profile; add a profile with --auth-mode device",
     );
-  return context.client as SdkClient;
+  return context.client;
 }
 async function cancellable<T>(operation: (signal: AbortSignal) => Promise<T>) {
   const controller = new AbortController();
@@ -67,8 +65,8 @@ async function execute(
   operation: string,
   input: unknown,
   options: WriteFlags,
-  run: (client: SdkClient, options: PersonalWriteOptions) => Promise<unknown>,
-  resolved?: RuntimeContext<CliSagClient>,
+  run: (client: SagClient, options: PersonalWriteOptions) => Promise<unknown>,
+  resolved?: RuntimeContext<SagClient>,
 ) {
   const context = resolved ?? await hooks.context();
   const client = writable(context);
@@ -178,12 +176,12 @@ async function execute(
   }
 }
 async function confirmDelete(
-  topology: CliCommandTopology,
+  program: Command,
   runtime: PersonalSagRuntime,
   message: string,
 ) {
   return (
-    topology.program.opts<{ yes?: boolean }>().yes || (await runtime.confirm(message))
+    program.opts<{ yes?: boolean }>().yes || (await runtime.confirm(message))
   );
 }
 function ingestValue(flag: string) {
@@ -196,14 +194,14 @@ function ingestValue(flag: string) {
   };
 }
 export function registerPersonalWrites(
-  topology: CliCommandTopology,
+  program: Command,
   runtime: PersonalSagRuntime,
   hooks: Hooks,
 ) {
-  const source = topology.program.commands.find(
+  const source = program.commands.find(
     (command) => command.name() === "source",
   )!;
-  const document = topology.program.commands.find(
+  const document = program.commands.find(
     (command) => command.name() === "document",
   )!;
   flags(
@@ -295,7 +293,7 @@ export function registerPersonalWrites(
     async (sourceId: string, options: WriteFlags) => {
       if (
         !(await confirmDelete(
-          topology,
+          program,
           runtime,
           `Delete source ${sourceId} and its documents?`,
         ))
@@ -438,11 +436,11 @@ export function registerPersonalWrites(
     documentId = documentId.trim();
     if (![sourceId, documentId].every(id => /^[A-Za-z0-9_][A-Za-z0-9_-]*$/u.test(id)))
       throw invalid("Specify one valid source ID and one document ID for deletion");
-    const global = topology.program.opts<{ yes?: boolean; json?: boolean; output?: string }>();
+    const global = program.opts<{ yes?: boolean; json?: boolean; output?: string }>();
     if (!global.yes && (global.json || global.output === "ndjson" || !process.stdin.isTTY || !process.stdout.isTTY))
       throw invalid("Deletion needs explicit confirmation. Verify the file and source and obtain user approval before using --yes.");
     const context = await hooks.context();
-    const approveDelete = (message: string) => confirmDelete(topology, runtime, message);
+    const approveDelete = (message: string) => confirmDelete(program, runtime, message);
     if (usesLocalProfile(context.connection)) {
       hooks.emit(await cancellable(signal => context.localWrite({
         operation: "documents.delete", sourceId, documentId,
@@ -493,7 +491,7 @@ export function registerPersonalWrites(
         },
       );
   }
-  const job = topology.program
+  const job = program
     .command("job")
     .description("Inspect or wait for personal SAG jobs");
   job
@@ -514,7 +512,7 @@ export function registerPersonalWrites(
         signal, timeoutMs: options.timeout, intervalMs: options.interval,
       })));
     });
-  topology.program
+  program
     .command("operation")
     .description("Recover the original outcome of a write")
     .command("get")

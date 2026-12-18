@@ -15,9 +15,6 @@ export type CliErrorCode =
   | "PERMISSION_DENIED"
   | "RESOURCE_NOT_FOUND"
   | "DOCUMENT_NOT_READY"
-  | "MCP_FAILED"
-  | "HOST_NOT_FOUND"
-  | "HOST_CONFIG_FAILED"
   | "CONFIG_CONFLICT"
   | "DEPENDENCY_MISSING"
   | "EXTERNAL_DEPENDENCY_MISSING"
@@ -84,7 +81,6 @@ export class CliError extends Error {
 
 export const exitCodes = {
   success: 0,
-  completedWithErrors: 1,
   invalidArgument: 2,
   networkUnreachable: 10,
   serviceNotReady: 11,
@@ -92,9 +88,6 @@ export const exitCodes = {
   permissionDenied: 21,
   resourceNotFound: 30,
   documentNotReady: 31,
-  mcpFailed: 40,
-  hostNotFound: 41,
-  hostConfigFailed: 42,
   configConflict: 50,
   dependencyMissing: 60,
   externalDependencyMissing: 60,

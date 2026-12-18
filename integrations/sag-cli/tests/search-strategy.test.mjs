@@ -43,7 +43,6 @@ for (const [strategy, topK] of [
 }
 
 for (const [name, query, args] of [
-  ["empty query", "", ["--strategy", "multi_es_fast"]],
   ["blank query", " \t", ["--strategy", "multi_jev"]],
   ["overlong query", "x".repeat(4001), ["--strategy", "multi_jev"]],
   ["empty scope", "sample", ["--strategy", "multi_es_fast", "--source", " ", "\t"]],

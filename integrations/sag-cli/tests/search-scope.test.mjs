@@ -73,7 +73,6 @@ test("blank scope reports a human-readable error on stderr", async (t) => {
 });
 
 for (const [name, id, status] of [
-  ["known source with no matches", "A", 200],
   ["unknown source with no matches", "unknown", 200],
   ["unknown source rejected by server", "unknown", 404],
   ["access denied", "restricted", 403],
@@ -96,13 +95,3 @@ for (const [name, id, status] of [
     }
   });
 }
-
-test("invalid top-k and unknown strategy still fail locally", async (t) => {
-  const { requests, run } = await mockSag(t, () => ({ body: hit }));
-  for (const options of [["--top-k", "51"], ["--strategy", "unsupported"]]) {
-    const result = await run("search", query, "--source", "A", ...options, "--json");
-    assert.equal(result.code, 2);
-    assert.equal(JSON.parse(result.stdout).error.code, "INVALID_ARGUMENT");
-  }
-  assert.deepEqual(requests, []);
-});

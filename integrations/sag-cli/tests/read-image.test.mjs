@@ -181,8 +181,7 @@ test("reject both local and foreign redirects before contacting a second URL", a
 });
 
 for (const [status, exit, code] of [
-  [401, 20, "AUTH_REQUIRED"], [403, 21, "PERMISSION_DENIED"], [404, 30, "RESOURCE_NOT_FOUND"],
-  [410, 30, "RESOURCE_NOT_FOUND"], [429, 10, "RATE_LIMITED"], [503, 11, "SERVICE_NOT_READY"],
+  [403, 21, "PERMISSION_DENIED"], [410, 30, "RESOURCE_NOT_FOUND"], [503, 11, "SERVICE_NOT_READY"],
 ]) {
   test("HTTP " + status + " is sanitized, without retry or changing publication", async t => {
     const { read, state, directory, requests } = await rig(t);

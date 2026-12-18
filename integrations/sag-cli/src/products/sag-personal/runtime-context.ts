@@ -31,9 +31,9 @@ function directCredentialRef(endpoint: string): string {
 // A personal connection belongs to one origin and API. Reuse the existing
 // direct-login key for local SAG. Never import a desktop or connector token.
 async function discoverSession(connection: ResolvedConnection, environment: NodeJS.ProcessEnv) {
-  if (connection.profile || connection.environmentToken || connection.apiBasePath) return;
+  if (connection.profile || connection.apiBasePath) return;
   if (connection.source === "local-probe") connection.url = await discoverLocalOrigin(environment);
-  if (!isLoopback(connection.url)) return;
+  if (connection.environmentToken || !isLoopback(connection.url)) return;
   try {
     connection.detectedMode = await detectLoginMode({ origin: connection.url, timeoutMs: 5000 });
     connection.apiBasePath = connection.detectedMode === "password" ? "/client/v1/api" : "/api/v1";

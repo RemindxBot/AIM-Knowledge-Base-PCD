@@ -4,7 +4,7 @@ import type { CliConfig, Profile } from "./schema.js";
 
 const PROFILE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u;
 const CREDENTIAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const STRIPPED_PATHS = new Set(["/", "/api/v1", "/api/v1/", "/mcp", "/mcp/"]);
+const STRIPPED_PATHS = new Set(["/", "/api/v1", "/api/v1/"]);
 
 export type ConnectionSource =
   | "explicit-url"
@@ -84,7 +84,7 @@ export function normalizeOrigin(input: string): string {
       `Unsupported path in SAG URL: ${url.pathname}`,
       {
         exitCode: exitCodes.invalidArgument,
-        hint: "Store only the SAG origin; /api/v1 and /mcp/ are added automatically.",
+        hint: "Store the SAG origin without an API path.",
       },
     );
   }

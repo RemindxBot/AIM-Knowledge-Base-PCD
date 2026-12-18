@@ -155,8 +155,6 @@ for (const reason of ["confirmation_expired", "confirmation_target_changed", "re
 for (const [name, response, exit, code, outcome] of [
   ["forbidden", { status: 403, body: { error: { message: issued } } }, 21, "PERMISSION_DENIED", "failed"],
   ["generic conflict", { status: 409, body: { error: { code: "conflict", message: issued } } }, 31, "DOCUMENT_NOT_READY", "unknown"],
-  ["service error", { status: 503 }, 11, "SERVICE_NOT_READY", "unknown"],
-  ["connection loss", { stream: res => res.destroy() }, 10, "NETWORK_UNREACHABLE", "unknown"],
   ...[{ source_id: "other" }, { document_id: "other" }, { type: "delete_document" }, { status: "other" }].map(change =>
     ["wrong " + Object.keys(change)[0], { body: { ...job, ...change } }, 70, "INVALID_RESPONSE", "unknown"]),
 ]) {

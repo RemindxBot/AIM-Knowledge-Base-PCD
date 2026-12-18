@@ -1,38 +1,22 @@
 import assert from "node:assert/strict";
-import { readFile, rm, rmdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { mockSag } from "./support/mock-sag.mjs";
+import { mockDevice, api, client, expires, identity } from "./support/device.mjs";
 
-const client = "/demo/client/v1";
-const api = client + "/api";
 const source = "mock_source_17", target = "temporary_doc_17", control = "control_doc_17";
 const docs = api + "/sources/" + source + "/documents";
 const route = docs + "/" + target;
 const key = "device-delete-017";
 const lookup = client + "/operations/" + key;
-const expires = "2099-01-01T00:00:00Z";
-const session = {
-  session_id: "synthetic-session", generation: 1, scope: "test", user: { id: "test-user", name: "Test" },
-  access_expires_at: expires, refresh_expires_at: expires, absolute_expires_at: expires,
-};
-const info = {
-  protocol: "client-v1", deployment: "standard", server_id: "test-server", api_base_path: api,
-  auth_methods: ["device_code"], verification_uri: null,
-};
 const receipt = {
   id: "job_17", type: "delete_document", source_id: source, document_id: target,
   status: "queued", progress: 0, attempts: 0, error: null, operation_id: "op_17",
   created_at: expires, started_at: null, finished_at: null,
 };
 const jobPath = api + "/jobs/" + receipt.id;
-const identity = [["GET", client + "/session", true], ["GET", client + "/info", false]];
 const submit = [...identity, ["DELETE", route, true]];
 const sensitive = /mock-sag-only|synthetic-session|authorization:|bearer /i;
-
-// Only the temporary device journal needs PowerShell for the native Windows ACL check.
-const nodeArgs = process.platform !== "win32" ? [] : ["--import", "data:text/javascript," +
-  encodeURIComponent("import {join} from 'node:path'; process.env.PATH = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0');")];
 
 async function fixture(t, outcome = "succeeded") {
   // These two rows belong to this test alone. The mock never deletes a file on disk.
@@ -40,31 +24,14 @@ async function fixture(t, outcome = "succeeded") {
   documents.set(target, { id: target, source_id: source, filename: "合成目标17.md", status: "ready" });
   const neighbor = { id: control, source_id: source, filename: "合成对照17.md", status: "ready" };
   documents.set(control, { ...neighbor });
-  const calls = [], writes = [];
-  let home;
-  t.after(async () => {
-    if (!home) return;
-    await rm(join(home, "personal-operations.json"), { force: true });
-    for (const dir of [".personal-locks", "AppData/Roaming", "AppData"]) {
-      await rmdir(join(home, dir)).catch(error => { if (error.code !== "ENOENT") throw error; });
-    }
-  });
-  const mock = await mockSag(t, ({ method, path, body }, authenticated) => {
-    calls.push([method, path, authenticated]);
-    if (method === "GET" && path === client + "/info") return { body: info };
-    if (!authenticated) return { status: 401 };
-    if (method === "GET" && path === client + "/session") return { body: session };
+  const writes = [];
+  const mock = await mockDevice(t, ({ method, path, body, operationKey }) => {
     if (method === "DELETE" && path === route && documents.get(target)?.status === "ready") {
       const immediate = outcome === "legacy";
       if (immediate) documents.delete(target);
       else documents.get(target).status = "deleting";
-      return {
-        status: immediate ? 200 : 202,
-        stream(res) {
-          writes.push({ key: res.req.headers["idempotency-key"], body });
-          res.end(JSON.stringify(immediate ? { ok: true } : receipt));
-        },
-      };
+      writes.push({ key: operationKey, body });
+      return immediate ? { body: { ok: true } } : { status: 202, body: receipt };
     }
     if (method === "GET" && path === lookup && writes.length) return { body: {
       operation_id: receipt.operation_id, status: "completed", http_status: 202, response: receipt,
@@ -79,8 +46,8 @@ async function fixture(t, outcome = "succeeded") {
       } };
     }
     return { status: 404 };
-  }, { profile: { apiBasePath: api, authMode: "device" }, nodeArgs });
-  home = mock.home;
+  });
+  const { home, calls } = mock;
 
   const journal = () => readFile(join(home, "personal-operations.json"), "utf8");
   async function run(args, exit = 0) {
