@@ -93,11 +93,13 @@ async function fixture({
         bodies.push(typeof body === "string" ? JSON.parse(body) : body);
         const custom = await respond({ path, method, signal, step: calls.length });
         if (custom) return custom;
-        if (path === "/") return Response.json(root);
-        if (path === api + "/auth/status") return Response.json(mode);
-        if (path === api + "/auth/login") return Response.json({ access_token: token, user });
-        if (path === api + "/auth/me") return Response.json(user);
-        if (path === api + "/system/capabilities") return Response.json({ max_upload_mb: 2, allowed_upload_exts: [".txt"] });
+        if (method === "GET" && path === "/") return Response.json(root);
+        if (method === "GET" && path === api + "/auth/status") return Response.json(mode);
+        if (method === "POST" && path === api + "/auth/login") return Response.json({ access_token: token, user });
+        if (method === "GET" && path === api + "/auth/me") return Response.json(user);
+        if (method === "GET" && path === api + "/system/capabilities")
+          return Response.json({ max_upload_mb: 2, allowed_upload_exts: [".txt"] });
+        if (method === "POST" && path === api + "/sources") return Response.json({ id: "S_1", secret: token }, { status: 201 });
         if (method === "GET" && path === api + "/sources") return Response.json([]);
         if (method === "GET" && path === api + "/sources/S_1") return Response.json({
           id: document.sourceId, name: "Test source", description: "", status: "active", source_type: "document",
@@ -115,7 +117,7 @@ async function fixture({
           if (!calls.some(([m]) => m === "DELETE")) rows.push(item);
           return Response.json(rows);
         }
-        return Response.json({ id: "S_1", secret: token }, { status: 201 });
+        assert.fail("Unexpected local SAG request: " + method + " " + path);
       };
       return {};
     },

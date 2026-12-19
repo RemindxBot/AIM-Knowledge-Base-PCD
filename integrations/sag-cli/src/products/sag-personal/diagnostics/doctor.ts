@@ -96,11 +96,14 @@ function documentDetail(total: number, statuses: DocumentStatusTotals): string {
     "pending",
     "loading",
     "extracting",
+    "pausing",
     "paused",
     "failed",
+    "deleting",
+    "delete_failed",
   ] as const;
   const parts = displayOrder
-    .filter((status) => statuses[status] > 0)
+    .filter((status) => (statuses[status] ?? 0) > 0)
     .map((status) => `${statuses[status]} ${status}`);
   return `${total} ${total === 1 ? "document" : "documents"}${
     parts.length ? `: ${parts.join(", ")}` : ""
@@ -200,25 +203,19 @@ export async function runDoctor(
           documentStatuses[document.status] =
             (documentStatuses[document.status] ?? 0) + 1;
         }
-        const hasUnready =
-          documentStatuses.pending +
-            documentStatuses.loading +
-            documentStatuses.extracting +
-            documentStatuses.paused +
-            documentStatuses.failed >
-          0;
+        const unready = documents.find((document) => document.status !== "ready");
         checks.push({
           name: "documents",
-          status: hasUnready || !documents.length ? "warn" : "pass",
+          status: unready || !documents.length ? "warn" : "pass",
           code: !documents.length
             ? "NO_DOCUMENTS"
-            : hasUnready
+            : unready
               ? "DOCUMENTS_PROCESSING"
               : "DOCUMENTS_READY",
           detail: documentDetail(documentCount, documentStatuses),
-          ...(hasUnready
+          ...(unready
             ? {
-                hint: `Run \`sag document status --source ${sources[0]?.id ?? "<source-id>"}\` for details.`,
+                hint: `Run \`sag document status --source ${unready.source_id}\` for details.`,
               }
             : {}),
         });

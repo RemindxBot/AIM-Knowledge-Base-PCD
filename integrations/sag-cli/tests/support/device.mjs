@@ -1,5 +1,3 @@
-import { rm, rmdir } from "node:fs/promises";
-import { join } from "node:path";
 import { mockSag } from "./mock-sag.mjs";
 
 export const client = "/demo/client/v1";
@@ -15,14 +13,8 @@ export const info = {
 };
 export const identity = [["GET", client + "/session", true], ["GET", client + "/info", false]];
 
+// Operation tests use a static token. The headless login test exercises file session refresh.
 export async function mockDevice(t, respond, { files = [], onDiscovery } = {}) {
-  // Remove only expected journal files before mockSag checks for unexpected leftovers.
-  let home;
-  t.after(async () => {
-    if (!home) return;
-    for (const file of [...files, "personal-operations.json"]) await rm(join(home, file), { force: true });
-    await rmdir(join(home, ".personal-locks")).catch(error => { if (error.code !== "ENOENT") throw error; });
-  });
   const calls = [];
   const mock = await mockSag(t, async (request, authenticated) => {
     const { method, path } = request;
@@ -34,7 +26,6 @@ export async function mockDevice(t, respond, { files = [], onDiscovery } = {}) {
     if (!authenticated) return { status: 401 };
     if (method === "GET" && path === client + "/session") return { body: session };
     return respond(request);
-  }, { profile: { apiBasePath: api, authMode: "device" }, journal: true });
-  home = mock.home;
+  }, { profile: { apiBasePath: api, authMode: "device" }, journal: true, files });
   return { ...mock, calls };
 }

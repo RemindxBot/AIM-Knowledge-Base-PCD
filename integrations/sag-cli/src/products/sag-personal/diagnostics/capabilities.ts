@@ -73,12 +73,13 @@ export async function queryCapabilities(context: Context) {
   // This authenticated read is common to both protocols. No connector lookup
   // until it succeeds, and no fallback to another identity or API prefix.
   const sources = await client.listSources().catch((error: unknown) => {
-    const { code, exitCode, metadata } = toPersonalCliError(error);
+    const { code, exitCode, metadata, hint } = toPersonalCliError(error);
     const status = code === "REQUEST_TIMEOUT" ? "timeout"
       : code === "NETWORK_UNREACHABLE" ? "unreachable"
       : metadata.status ? "reachable" : "unknown";
     throw new CliError(code, "SAG " + mode + " source list failed (" + code + ")", {
       exitCode,
+      ...(code === "AUTH_REQUIRED" || code === "AUTH_EXPIRED" ? { hint } : {}),
       ...(metadata.status !== undefined ? { status: metadata.status } : {}),
       details: {
         mode, status, sourceCount: null,

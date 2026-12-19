@@ -1,6 +1,6 @@
 import { normalizeApiBasePath } from "@zleap-ai/sag-sdk/personal";
 import { CliError, exitCodes } from "../../../shared/cli/errors.js";
-import type { CliConfig, Profile } from "./schema.js";
+import { getOwnProfile, type CliConfig, type Profile } from "./schema.js";
 
 const PROFILE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u;
 const CREDENTIAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -91,9 +91,9 @@ export function normalizeOrigin(input: string): string {
   return url.origin;
 }
 
-function profileOrThrow(config: CliConfig, name: string): Profile {
+export function profileOrThrow(config: CliConfig, name: string): Profile {
   validateProfileName(name);
-  const profile = config.profiles[name];
+  const profile = getOwnProfile(config, name);
   if (!profile) {
     throw new CliError("RESOURCE_NOT_FOUND", `Profile not found: ${name}`, {
       exitCode: exitCodes.resourceNotFound,
@@ -229,6 +229,16 @@ export function resolveConnection(
   );
 }
 
+export function parseApiBasePath(value: string): string {
+  try {
+    return normalizeApiBasePath(value);
+  } catch {
+    throw new CliError("INVALID_ARGUMENT", "Invalid SAG API prefix", {
+      exitCode: exitCodes.invalidArgument,
+    });
+  }
+}
+
 /** Retain an explicit API prefix while keeping legacy origin normalization stable. */
 export function parseConnectionUrl(input: string): {
   url: string;
@@ -247,14 +257,7 @@ export function parseConnectionUrl(input: string): {
     parsed.pathname.endsWith("/client/v1/api/") ||
     (!STRIPPED_PATHS.has(parsed.pathname) && /\/api\/v1\/?$/u.test(parsed.pathname))
   ) {
-    let apiBasePath: string;
-    try {
-      apiBasePath = normalizeApiBasePath(parsed.pathname);
-    } catch {
-      throw new CliError("INVALID_ARGUMENT", "Invalid SAG API prefix", {
-        exitCode: exitCodes.invalidArgument,
-      });
-    }
+    const apiBasePath = parseApiBasePath(parsed.pathname);
     // Validate credentials/query before stripping the API path.
     parsed.pathname = "/";
     return { url: normalizeOrigin(parsed.toString()), apiBasePath };

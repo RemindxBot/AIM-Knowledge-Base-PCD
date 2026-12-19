@@ -1,7 +1,7 @@
 import os from "node:os";
 import { PERSONAL_SERVICE_NAME } from "./credentials.js";
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -112,11 +112,19 @@ export async function withPersonalLock<T>(
   target: string,
   operation: () => Promise<T>,
 ): Promise<T> {
-  const lockDirectory = path.join(path.dirname(target), ".personal-locks");
+  // The session or journal may not exist yet. Resolve parent aliases before
+  // hashing so all spellings of the same path take the same lock.
+  const parent = path.dirname(target);
+  await mkdir(parent, { recursive: true, mode: 0o700 });
+  const directory = await realpath(parent);
+  const name = path.basename(target);
+  const foldCase = process.platform === "win32" || process.platform === "darwin";
+  const canonical = path.join(directory, foldCase ? name.toLowerCase() : name);
+  const lockDirectory = path.join(directory, ".personal-locks");
   await ensurePrivateDirectory(lockDirectory);
   const lockTarget = path.join(
     lockDirectory,
-    createHash("sha256").update(target).digest("hex"),
+    createHash("sha256").update(canonical).digest("hex"),
   );
   return withFileLock(lockTarget, operation, conflict);
 }

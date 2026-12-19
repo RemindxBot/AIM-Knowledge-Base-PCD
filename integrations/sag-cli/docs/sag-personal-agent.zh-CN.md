@@ -38,3 +38,5 @@ sag --json read-chunk --evidence-ref REF
 | 删除 | 先列明库名和 ID、文件名和文档 ID。删除会移除当前版本中的文档和派生知识，可能中断处理，已有快照可能保留副本。仅在明确批准该文档后使用 `sag --json document delete D1 --source A --yes` |
 
 记录回执中的 `operationKey` 和 `jobId`。超时或结果未知时，用 `operation get KEY`、`job get JOB` 和 `document status D1 --source A` 查原操作。不要重发写请求或换键重试。任务受理后核对最终状态及发布结果。删除需核实 `deletionVerified=true`，或确认清理任务成功且目标从原库消失。单次 404 不能证明删除完成。
+
+设备授权写入返回 `SERVICE_NOT_READY` 且 `outcome=unknown` 时，保留原键继续回查。旧版记录只保存请求摘要，如果当时传入的库或文档 ID 带首尾空格，去掉空格后重新提交可能被识别为另一笔操作。

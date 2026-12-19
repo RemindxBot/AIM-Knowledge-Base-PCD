@@ -54,8 +54,9 @@ for (const [flag, filename, input, denied] of [
     assert.deepEqual(calls, [
       ...identity, ["POST", target, true],
     ]);
-    assert.deepEqual(mock.requests[2].body, input);
-    assert.equal(mock.requests[2].operationKey, key);
+    const submitted = mock.requests.find(request => request.method === "POST" && request.path === target);
+    assert.deepEqual(submitted.body, input);
+    assert.equal(submitted.operationKey, key);
 
     const journal = await readFile(join(home, "personal-operations.json"), "utf8");
     assert.doesNotMatch(journal, sensitive);

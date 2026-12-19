@@ -8,7 +8,7 @@ import { CliError, exitCodes } from "../../../shared/cli/errors.js";
 import type { PersonalSagRuntime } from "../runtime.js";
 import type { RuntimeContext } from "../runtime-context.js";
 import {
-  PersonalOperationStore, operationDigest, rejectedSubmission,
+  PersonalOperationStore, operationDigest, rejectedSubmission, validateOperationKey,
 } from "../knowledge/operation-store.js";
 import { toPersonalCliError, type SagClient } from "../knowledge/client.js";
 import { milliseconds, queryJob, waitForSubmission } from "../knowledge/jobs.js";
@@ -29,15 +29,24 @@ interface Hooks {
 }
 const invalid = (message: string) =>
   new CliError("INVALID_ARGUMENT", message, { exitCode: exitCodes.invalidArgument });
-function integer(input: string) {
-  return milliseconds(Number(input));
+function singleSource(value: string, previous?: string) {
+  if (previous !== undefined) throw invalid("Specify --source exactly once");
+  return value;
+}
+function targetId(value: string) {
+  const id = value.trim();
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_-]*$/u.test(id)) throw invalid("Expected a valid source or document ID");
+  return id;
 }
 function flags(command: Command, wait = false) {
-  command.option("--operation-key <key>", "Reuse an explicit durable idempotency key");
+  command.option("--operation-key <key>", "Reuse an explicit durable idempotency key", (key: string) => {
+    validateOperationKey(key);
+    return key;
+  });
   if (wait)
     command
       .option("--wait", "Wait for the returned job to reach a terminal state")
-      .option("--timeout <milliseconds>", "Job wait deadline", integer);
+      .option("--timeout <milliseconds>", "Job wait deadline", milliseconds);
   return command;
 }
 function writable(context: RuntimeContext<SagClient>): SagClient {
@@ -63,10 +72,11 @@ async function execute(
   runtime: PersonalSagRuntime,
   hooks: Hooks,
   operation: string,
-  input: unknown,
+  input: Record<string, unknown>,
   options: WriteFlags,
   run: (client: SagClient, options: PersonalWriteOptions) => Promise<unknown>,
   resolved?: RuntimeContext<SagClient>,
+  originalTarget?: { source: string; documentId?: string },
 ) {
   const context = resolved ?? await hooks.context();
   const client = writable(context);
@@ -74,6 +84,10 @@ async function execute(
     path.join(path.dirname(runtime.configStore.filePath), "personal-operations.json"),
   );
   const digest = operationDigest(input);
+  // Older clients hashed the untrimmed spelling even though the SDK trimmed the HTTP path.
+  const previousDigest = originalTarget &&
+    (originalTarget.source !== input.source || originalTarget.documentId !== input.documentId)
+    ? operationDigest({ ...input, ...originalTarget }) : undefined;
   const current = await client.currentSession();
   const metadata = await client.clientInfo();
   const { entry, claimed } = await journal.claim(
@@ -88,6 +102,7 @@ async function execute(
     },
     [context.token, ...(context.clientOptions.diagnosticCredentials ?? []),
       (input as { confirmationToken?: string }).confirmationToken],
+    previousDigest,
   );
   let result: unknown;
   let verified = false;
@@ -95,15 +110,12 @@ async function execute(
     if (!claimed) {
       // A 404 (or an empty recovery response) cannot prove non-submission.
       const original = await client.getOperation(entry.key);
-      if (original.status === "pending") {
-        hooks.emit({
-          ...original,
-          outcome: "unknown",
-          operationKey: entry.key,
-          hint: "Acceptance remains uncertain. Keep this key, query it again, and manually inspect the target knowledge before any replacement write.",
+      if (original.status === "pending")
+        throw new CliError("SERVICE_NOT_READY", "Original operation is still pending", {
+          exitCode: exitCodes.serviceNotReady,
+          details: { operationId: original.operation_id, status: original.status, outcome: "unknown" },
+          hint: `Do not resubmit. Check the original operation with sag operation get ${entry.key}.`,
         });
-        return;
-      }
       if (original.status === "failed")
         throw new CliError(
           "SERVICE_NOT_READY",
@@ -317,17 +329,12 @@ export function registerPersonalWrites(
       .description("Upload one file to an explicit source (local SAG uses server limits, client-v1 also caps at 25 MiB)")
       .allowExcessArguments(false)
       .argument("<file>")
-      .requiredOption("--source <source-id>", "Single target source ID", (value: string, previous?: string) => {
-        if (previous !== undefined) throw invalid("Specify --source exactly once for upload");
-        if (!value.trim() || value.trim().startsWith("-")) throw invalid("Expected a source ID after --source");
-        return value;
-      }),
+      .requiredOption("--source <source-id>", "Single target source ID", singleSource),
     true,
   ).action(async (file: string, options: WriteFlags & { source: string }) => {
+    const sourceId = targetId(options.source);
     const context = await hooks.context();
     if (usesLocalProfile(context.connection)) {
-      const sourceId = options.source.trim();
-      if (!/^[A-Za-z0-9_-]+$/u.test(sourceId)) throw invalid("Specify a valid --source ID for upload");
       hooks.emit(await cancellable(async signal => context.localWrite({
         operation: "documents.upload", sourceId, file: await LocalUpload.open(file),
       }, { operationKey: options.operationKey, wait: options.wait, timeoutMs: options.timeout, signal })));
@@ -343,14 +350,15 @@ export function registerPersonalWrites(
       runtime,
       hooks,
       "document.upload",
-      { source: options.source, ...snapshot },
+      { source: sourceId, ...snapshot },
       options,
       (client, write) =>
-        client.uploadDocument(options.source, file, {
+        client.uploadDocument(sourceId, file, {
           ...write,
           expectedSha256: snapshot.sha256,
         }),
       context,
+      { source: options.source },
     );
   });
   flags(
@@ -358,18 +366,16 @@ export function registerPersonalWrites(
       .command("ingest")
       .description("Submit text or messages to one explicit source. Use --wait to check processing.")
       .allowExcessArguments(false)
-      .requiredOption("--source <source-id>", "Single target source ID", ingestValue("--source"))
+      .requiredOption("--source <source-id>", "Single target source ID", singleSource)
       .option("--text <text>", "Plain text or Markdown", ingestValue("--text"))
       .option("--text-file <file>", "UTF-8 text or Markdown file", ingestValue("--text-file"))
       .option("--messages-file <file>", "UTF-8 JSON array of messages with text", ingestValue("--messages-file"))
       .option("--title <title>", "Optional document title", ingestValue("--title")),
     true,
   ).action(async (options: WriteFlags & IngestOptions) => {
-    const sourceId = options.source.trim();
-    if (!sourceId || sourceId.startsWith("-")) throw invalid("Expected a source ID after --source");
+    const sourceId = targetId(options.source);
     const context = await hooks.context();
     const local = usesLocalProfile(context.connection);
-    if (local && !/^[A-Za-z0-9_-]+$/u.test(sourceId)) throw invalid("Specify a valid --source ID for ingest");
     const input = await readIngest(options, local);
     if (local) {
       hooks.emit(await cancellable(signal => context.localWrite({
@@ -381,10 +387,11 @@ export function registerPersonalWrites(
       runtime,
       hooks,
       "document.ingest",
-      { source: options.source, input },
+      { source: sourceId, input },
       options,
-      (client, write) => client.ingestDocument(options.source, input, write),
+      (client, write) => client.ingestDocument(sourceId, input, write),
       context,
+      { source: options.source },
     );
   });
   flags(
@@ -392,10 +399,7 @@ export function registerPersonalWrites(
       .description("Request or track processing of a document. Confirm local restarts in the SAG UI.")
       .allowExcessArguments(false)
       .argument("<document-id>")
-      .requiredOption("--source <source-id>", "Single target source ID", (value: string, previous?: string) => {
-        if (previous !== undefined) throw invalid("Specify --source exactly once for reprocess");
-        return value;
-      })
+      .requiredOption("--source <source-id>", "Single target source ID", singleSource)
       .option("--restart-confirmation <token>", "Explicit server-issued confirmation for client-v1 only",
         (value: string, previous?: string) => {
           if (previous !== undefined || !/^[A-Za-z0-9_-]{32,128}$/u.test(value))
@@ -404,10 +408,8 @@ export function registerPersonalWrites(
         }),
     true,
   ).action(async (documentId: string, options: WriteFlags & { source: string; restartConfirmation?: string }) => {
-    const sourceId = options.source.trim();
-    documentId = documentId.trim();
-    if (![sourceId, documentId].every(id => /^[A-Za-z0-9_][A-Za-z0-9_-]*$/u.test(id)))
-      throw invalid("Specify a valid source ID and document ID for reprocess");
+    const sourceId = targetId(options.source);
+    documentId = targetId(documentId);
     const context = await hooks.context();
     const confirmationToken = options.restartConfirmation;
     if (usesLocalProfile(context.connection)) {
@@ -426,16 +428,11 @@ export function registerPersonalWrites(
       .description("Permanently remove one document and its derived knowledge from the current source version. Saved snapshots may retain copies. Use --yes only with explicit user approval.")
       .allowExcessArguments(false)
       .argument("<document-id>")
-      .requiredOption("--source <source-id>", "Single target source ID", (value: string, previous?: string) => {
-        if (previous !== undefined) throw invalid("Specify --source exactly once for delete");
-        return value;
-      }),
+      .requiredOption("--source <source-id>", "Single target source ID", singleSource),
     true,
   ).action(async (documentId: string, options: WriteFlags & { source: string }) => {
-    const sourceId = options.source.trim();
-    documentId = documentId.trim();
-    if (![sourceId, documentId].every(id => /^[A-Za-z0-9_][A-Za-z0-9_-]*$/u.test(id)))
-      throw invalid("Specify one valid source ID and one document ID for deletion");
+    const sourceId = targetId(options.source);
+    documentId = targetId(documentId);
     const global = program.opts<{ yes?: boolean; json?: boolean; output?: string }>();
     if (!global.yes && (global.json || global.output === "ndjson" || !process.stdin.isTTY || !process.stdout.isTTY))
       throw invalid("Deletion needs explicit confirmation. Verify the file and source and obtain user approval before using --yes.");
@@ -465,8 +462,9 @@ export function registerPersonalWrites(
     flags(
       document
         .command(action)
+        .allowExcessArguments(false)
         .argument("<document-id>")
-        .requiredOption("--source <source-id>"),
+        .requiredOption("--source <source-id>", "Single target source ID", singleSource),
       true,
     )
       .option(
@@ -480,13 +478,16 @@ export function registerPersonalWrites(
         ) => {
           if (options.restartConfirmation)
             throw invalid("--restart-confirmation is supported only for reprocess");
+          const target = { source: targetId(options.source), documentId: targetId(documentId) };
           await execute(
             runtime,
             hooks,
             `document.${action}`,
-            { source: options.source, documentId },
+            target,
             options,
-            (client, write) => client[`${action}Document`](options.source, documentId, write),
+            (client, write) => client[`${action}Document`](target.source, target.documentId, write),
+            undefined,
+            { source: options.source, documentId },
           );
         },
       );
@@ -504,8 +505,8 @@ export function registerPersonalWrites(
   job
     .command("wait")
     .argument("<job-id>")
-    .option("--timeout <milliseconds>", "Job wait deadline", integer)
-    .option("--interval <milliseconds>", "Polling interval", integer)
+    .option("--timeout <milliseconds>", "Job wait deadline", milliseconds)
+    .option("--interval <milliseconds>", "Polling interval", milliseconds)
     .action(async (jobId: string, options: { timeout?: number; interval?: number }) => {
       const context = await hooks.context();
       hooks.emit(await cancellable(signal => queryJob(context.clientOptions, jobId, true, {

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { CliError, exitCodes } from "../../../shared/cli/errors.js";
 import { withFileLock } from "../authentication/session-store.js";
@@ -46,7 +47,7 @@ async function fingerprint(request: LocalWriteRequest, signal?: AbortSignal) {
   const { file, ...target } = request;
   const content = createHash("sha256");
   for await (const chunk of file.stream()) {
-    if (signal?.aborted) throw cancelled();
+    if (signal?.aborted) throw new CancelledBeforeFetch();
     content.update(chunk);
   }
   return operationDigest({ ...target, name: file.name, type: file.type, size: file.size, sha256: content.digest("hex") });
@@ -56,9 +57,11 @@ const unavailable = () => new CliError("CONFIG_CONFLICT", "Local operation journ
   exitCode: exitCodes.configConflict,
   hint: "Preserve the original journal. Inspect the target before any new write.",
 });
-const cancelled = () => new CliError("REQUEST_CANCELLED", "SAG request was cancelled", {
-  exitCode: exitCodes.interrupted,
-});
+export class CancelledBeforeFetch extends CliError {
+  constructor() {
+    super("REQUEST_CANCELLED", "SAG request was cancelled", { exitCode: exitCodes.interrupted });
+  }
+}
 
 async function load(file: string): Promise<z.infer<typeof journal>> {
   try {
@@ -168,7 +171,7 @@ export async function submitLocal(
 ) {
   const digest = await fingerprint(request, signal);
   function lookup(entries: Entry[]) {
-    if (signal?.aborted) throw cancelled();
+    if (signal?.aborted) throw new CancelledBeforeFetch();
     const previous = entries.filter(item => item.owner === owner && item.digest === digest).at(-1);
     const existing = key ? entries.find(item => item.key === key) : previous;
     if (existing) {
@@ -215,6 +218,18 @@ export async function submitLocal(
       : rejectionError(entry.result.httpStatus));
   }
 
+  // Replace or remove only our original unknown claim, under the same lock.
+  function finishClaim(next: Result | null) {
+    return update(file, entries => {
+      const index = entries.findIndex(item => item.key === entry.key);
+      const current = entries[index];
+      if (!isDeepStrictEqual(current, entry)) throw unavailable();
+      if (next === null) entries.splice(index, 1);
+      else current.result = next;
+      return { entry: current, changed: true };
+    });
+  }
+
   // The durable initial state is unknown even if the process exits immediately.
   // A lost response, 5xx or lease conflict (409) may follow a successful commit.
   let next: Result;
@@ -222,6 +237,10 @@ export async function submitLocal(
   try {
     next = result.parse({ outcome: "confirmed", ...await dispatch() });
   } catch (cause) {
+    if (cause instanceof CancelledBeforeFetch) {
+      await finishClaim(null);
+      throw cause;
+    }
     error = cause instanceof CliError ? cause : undefined;
     if (request.operation === "documents.reprocess" && error?.metadata.status === 409
       && error.metadata.problemCode === restartCode) {
@@ -233,13 +252,7 @@ export async function submitLocal(
     }
   }
   try {
-    await update(file, entries => {
-      const current = entries.find(item => item.key === entry.key);
-      if (!current || current.owner !== owner || current.digest !== digest
-        || current.createdAt !== entry.createdAt || current.result.outcome !== "unknown") throw unavailable();
-      current.result = next;
-      return { entry: current, changed: true };
-    });
+    await finishClaim(next);
   } catch {
     // The caller may still have the only copy of a valid receipt.
     const view = describe(command, { ...entry, result: next });

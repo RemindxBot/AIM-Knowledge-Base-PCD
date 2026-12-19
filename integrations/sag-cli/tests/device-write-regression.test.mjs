@@ -4,14 +4,14 @@ import { mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { api, client, info, session } from "./support/device.mjs";
+import { api, client, expires, info, session } from "./support/device.mjs";
 import { mockSag } from "./support/mock-sag.mjs";
 
 const profile = { apiBasePath: api, authMode: "device" };
 const create = ["source", "create", "Synthetic source", "--json"];
 
 function check(result, exitCode = 0, errorCode) {
-  assert.doesNotMatch(result.stdout + result.stderr, /mock-sag-only|authorization:|bearer |device-refresh-only|test-ticket|test-device/i);
+  assert.doesNotMatch(result.stdout + result.stderr, /mock-sag-only|authorization:|bearer |device-(?:refresh|expired|rotated)-only|test-ticket|test-device/i);
   const response = JSON.parse(result.stdout);
   assert.equal(response.schema, "sag.cli.v1");
   assert.equal(result.code, exitCode, result.stdout);
@@ -50,37 +50,58 @@ test("client-v1 uses the active session and original SDK operation and business 
   ]);
 });
 
-test("headless device login exchanges the challenge and saves a private session without printing secrets", async t => {
+test("a headless device write refreshes the saved session once and persists the rotation", async t => {
   let challenge;
   const directory = await mkdtemp(join(tmpdir(), "sag-session-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const sessionFile = join(directory, "private", "session.json");
-  const { run, origin, requests } = await mockSag(t, ({ path, body }, authenticated) => {
-    if (authenticated) return path === client + "/session" ? { body: session } : { status: 403 };
+  const rotated = { ...session, generation: session.generation + 1 };
+  const { run, origin, requests } = await mockSag(t, ({ method, path, body, operationKey }, authenticated) => {
+    if (authenticated) {
+      if (path === client + "/session") return { body: rotated };
+      if (method === "POST" && path === api + "/sources" && operationKey) return { status: 201, body: {
+        id: "created", name: body.name, description: "", source_type: "document", connector_kind: "file_upload",
+        status: "active", document_count: 0, chunk_count: 0, event_count: 0,
+        created_at: expires, updated_at: expires,
+      } };
+      return { status: 403 };
+    }
     if (path === client + "/info") return { body: info };
     if (path === client + "/device/code") {
       challenge = body.code_challenge;
       return { body: { device_code: "test-device", user_code: "TEST",
         verification_uri: origin + "/approve", expires_in: 120, interval: 0 } };
     }
-    if (path !== client + "/token") return { status: 404 };
+    if (method !== "POST" || path !== client + "/token") return { status: 404 };
+    if (body.grant_type === "refresh_token") {
+      if (body.refresh_token !== "device-refresh-only" || !operationKey) return { status: 400 };
+      return { body: { ...rotated, token_type: "Bearer",
+        access_token: "mock-sag-only", refresh_token: "device-rotated-only" } };
+    }
     if (body.device_code === "test-device") return { body: { exchange_ticket: "test-ticket", expires_in: 120 } };
     if (body.exchange_ticket !== "test-ticket" ||
         createHash("sha256").update(body.code_verifier ?? "").digest("base64url") !== challenge)
       return { status: 400 };
-    return { body: { ...session, token_type: "Bearer",
-      access_token: "mock-sag-only", refresh_token: "device-refresh-only" } };
+    // Only the rotated access token is accepted by the mock.
+    return { body: { ...session, token_type: "Bearer", access_expires_at: "2000-01-01T00:00:00Z",
+      access_token: "device-expired-only", refresh_token: "device-refresh-only" } };
   }, { profile: { ...profile, credentialStore: "file", sessionFile }, journal: true });
   const result = await run("--profile", "mock", "--json", "auth", "login", "--no-browser");
   assert.equal(check(result).authenticated, true);
   assert.match(result.stderr, /Approve TEST at /);
+  const saved = check(await run("--profile=mock", ...create));
+  assert.equal(saved.id, "created");
   const status = check(await run("--profile", "mock", "--json", "auth", "status"));
   assert.equal(status.user.id, session.user.id);
-  assert.deepEqual(requests.map(r => r.path), ["/info", "/device/code", "/token", "/token", "/session"].map(p => client + p));
+  assert.equal(status.generation, rotated.generation);
+  assert.deepEqual(requests.map(r => r.path), [
+    "/info", "/device/code", "/token", "/token",
+    "/token", "/session", "/info", "/api/sources", "/session",
+  ].map(p => client + p));
   assert.equal(requests[1].body.code_challenge_method, "S256");
 });
 
-test("an expired device session stops before discovery or any legacy fallback", async t => {
+test("an expired static token stops before discovery or any legacy fallback", async t => {
   const { run, requests } = await mockSag(t, () => ({
     status: 401, body: { error: { code: "expired_token", message: "Expired mock-sag-only" } },
   }), { profile });

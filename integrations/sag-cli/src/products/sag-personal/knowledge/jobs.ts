@@ -3,6 +3,7 @@ import {
   SagClient, type SagClientOptions, type SagDocument, type SagJob, type PersonalJobWaitOptions,
 } from "@zleap-ai/sag-sdk/personal";
 import { CliError, exitCodes } from "../../../shared/cli/errors.js";
+import { MAX_TIMEOUT_MS } from "../profile/schema.js";
 import { toPersonalCliError } from "./client.js";
 import { isApiId, isLoopback } from "./local-api.js";
 import { ingestFailure } from "./ingest.js";
@@ -23,11 +24,12 @@ const incompatible = () => new CliError("INVALID_RESPONSE", "Unexpected SAG task
   exitCode: exitCodes.internalError,
 });
 
-export function milliseconds(value: number) {
-  // Larger timers wrap to 1 ms in Node, which would turn a slow poll into a tight loop.
-  if (!Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647)
-    throw invalid("Expected 1–2147483647 milliseconds");
-  return value;
+export function milliseconds(value: number | string) {
+  const ms = Number(value);
+  if ((typeof value === "string" && !/^\d+$/u.test(value)) ||
+      !Number.isSafeInteger(ms) || ms < 1 || ms > MAX_TIMEOUT_MS)
+    throw invalid(`Expected 1–${MAX_TIMEOUT_MS} milliseconds`);
+  return ms;
 }
 
 export function waitSettings(options: SagClientOptions, flags: PersonalJobWaitOptions) {

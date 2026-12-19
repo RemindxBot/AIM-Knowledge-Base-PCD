@@ -12,6 +12,7 @@ import { queryCapabilities } from "../diagnostics/capabilities.js";
 import { runDoctor } from "../diagnostics/doctor.js";
 import { renderPersonalHuman, type SearchDisplayOptions } from "../human.js";
 import { documentStatus, getDocument, listDocuments, selectDocumentSource } from "../knowledge/document.js";
+import { milliseconds } from "../knowledge/jobs.js";
 import { getEntityContext, grep, outline, read } from "../knowledge/operations.js";
 import { readImage } from "../knowledge/read-image.js";
 import { MAX_IMAGE_MIB } from "../knowledge/local-api.js";
@@ -81,18 +82,16 @@ async function personalContext(
   });
 }
 
-function parseInteger(value: string): number {
-  return Number.parseInt(value, 10);
-}
-
-function parsePositiveInteger(value: string): number {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    throw new CliError("INVALID_ARGUMENT", "参数必须是正整数", {
-      exitCode: exitCodes.invalidArgument,
-    });
-  }
-  return parsed;
+function positiveInteger(flag: string, max = Number.MAX_SAFE_INTEGER) {
+  return (value: string) => {
+    const parsed = Number(value);
+    if (!/^\d+$/u.test(value) || !Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+      throw new CliError("INVALID_ARGUMENT", `${flag} must be an integer between 1 and ${max}`, {
+        exitCode: exitCodes.invalidArgument,
+      });
+    }
+    return parsed;
+  };
 }
 
 function addProfileCommands(
@@ -118,25 +117,25 @@ function addProfileCommands(
     .option(
       "--timeout <milliseconds>",
       "Connection request budget",
-      parsePositiveInteger,
+      milliseconds,
       15000,
     )
     .option(
       "--retrieval-timeout <milliseconds>",
       "Retrieval budget",
-      parsePositiveInteger,
+      milliseconds,
       60000,
     )
     .option(
       "--upload-timeout <milliseconds>",
       "Upload budget",
-      parsePositiveInteger,
+      milliseconds,
       120000,
     )
     .option(
       "--job-timeout <milliseconds>",
       "Job wait budget",
-      parsePositiveInteger,
+      milliseconds,
       300000,
     )
     .action(
@@ -585,7 +584,7 @@ function addKnowledgeCommands(
     .command("grep")
     .argument("<pattern>")
     .requiredOption("--source <source-id>")
-    .option("--limit <number>", "Maximum result count", parseInteger)
+    .option("--limit <number>", "Maximum result count (1-100)", positiveInteger("--limit", 100))
     .action(async (pattern: string, options: { source: string; limit?: number }) => {
       const context = await personalContext(program, runtime);
       emit(
@@ -598,8 +597,8 @@ function addKnowledgeCommands(
     .command("read")
     .argument("<document-id>")
     .requiredOption("--source <source-id>")
-    .option("--offset <number>", "Starting line (1-based)", parseInteger)
-    .option("--limit <number>", "Lines to read", parseInteger)
+    .option("--offset <number>", "Starting line (1-based)", positiveInteger("--offset"))
+    .option("--limit <number>", "Lines to read (1-500)", positiveInteger("--limit", 500))
     .action(
       async (
         documentId: string,

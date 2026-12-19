@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,9 @@ const loader = moduleUrl("export async function resolve(s,c,n) {return s === '@n
 const keychain = moduleUrl("import {register} from 'node:module';register(" + JSON.stringify(loader) + ");");
 
 // Run the compiled CLI against a test-only API, without the user's profile.
-export async function mockSag(t, respond, { basePath = "", profile, offline = false, nodeArgs = [], journal = false } = {}) {
+export async function mockSag(t, respond, {
+  basePath = "", profile, offline = false, nodeArgs = [], journal = false, files = [],
+} = {}) {
   const requests = [];
   const server = createServer(async (req, res) => {
     let bodyData;
@@ -48,13 +50,17 @@ export async function mockSag(t, respond, { basePath = "", profile, offline = fa
     res.end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
   });
   const close = () => new Promise((resolve) => server.close(resolve));
-  // Windows can assign ports rejected by Node fetch, including 3659.
+  // Windows can allocate ports below 10081. Node fetch rejects these even on loopback.
   // Rebind the mock before launching the CLI, never retry a business request.
-  const blocked = new Set([2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080]);
+  const blocked = new Set([
+    1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566,
+    6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+  ]);
   for (let attempt = 0; ; attempt++) {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
-    if (!blocked.has(server.address().port)) break;
+    const { port } = server.address();
+    if (port >= 1024 && !blocked.has(port)) break;
     await close();
     if (attempt >= 15) throw new Error("Cannot allocate a fetch-compatible mock port");
   }
@@ -71,7 +77,13 @@ export async function mockSag(t, respond, { basePath = "", profile, offline = fa
     }));
   }
   t.after(async () => {
+    // Remove only expected files so rmdir still detects unexpected artifacts.
+    for (const file of files) await rm(join(home, file), { force: true });
     if (profile) await unlink(config);
+    if (journal) {
+      await rm(join(home, "personal-operations.json"), { force: true });
+      await rmdir(join(home, ".personal-locks")).catch(error => { if (error.code !== "ENOENT") throw error; });
+    }
     // Windows PowerShell can create empty directories while checking ACLs.
     if (journal && process.platform === "win32") {
       for (const name of ["AppData/Roaming", "AppData"]) {
@@ -99,7 +111,7 @@ export async function mockSag(t, respond, { basePath = "", profile, offline = fa
 
   async function run(...args) {
     try {
-      const named = profile && args.includes("--profile");
+      const named = profile && args.some(arg => /^--profile(?:=|$)/u.test(arg));
       const preload = named ? ["--import", keychain] : [];
       const result = await exec(process.execPath, [...preload, ...nodeArgs, cli, ...args], {
         env: named ? { ...env, SAG_TOKEN: undefined } : env, cwd: home, windowsHide: true, timeout: journal ? 45000 : 15000,

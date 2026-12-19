@@ -1,3 +1,4 @@
+import { CliError, exitCodes } from "../cli/errors.js";
 import type { CredentialStore } from "./store.js";
 import { MemoryCredentialStore } from "./memory.js";
 
@@ -17,16 +18,28 @@ export class KeychainCredentialStore implements CredentialStore {
     readonly serviceName: string,
   ) {}
 
-  async get(reference: string): Promise<string | null> {
-    return this.entryFactory(this.serviceName, reference).getPassword();
+  private async access<T>(reference: string, operation: (entry: KeyringEntry) => T): Promise<T> {
+    try {
+      return await operation(this.entryFactory(this.serviceName, reference));
+    } catch {
+      // Native errors can contain the account or credential, including in debug output.
+      throw new CliError("CONFIG_CONFLICT", "Cannot access the system keychain", {
+        exitCode: exitCodes.configConflict,
+        hint: "Unlock the system keychain and allow SAG CLI to access it, then retry.",
+      });
+    }
   }
 
-  async set(reference: string, value: string): Promise<void> {
-    this.entryFactory(this.serviceName, reference).setPassword(value);
+  get(reference: string): Promise<string | null> {
+    return this.access(reference, entry => entry.getPassword());
   }
 
-  async delete(reference: string): Promise<boolean> {
-    return this.entryFactory(this.serviceName, reference).deletePassword();
+  set(reference: string, value: string): Promise<void> {
+    return this.access(reference, entry => entry.setPassword(value));
+  }
+
+  delete(reference: string): Promise<boolean> {
+    return this.access(reference, entry => entry.deletePassword());
   }
 }
 
@@ -53,8 +66,7 @@ export async function createCredentialStore(
   } catch {
     return {
       store: new MemoryCredentialStore(),
-      warning:
-        "System Keychain is unavailable; credentials will remain in memory only and must be provided again next time.",
+      warning: "System keychain is unavailable. Saved keychain credentials cannot be used.",
     };
   }
 }

@@ -96,6 +96,7 @@ export class PersonalOperationStore {
     explicitKey?: string,
     owner?: PersonalOperationOwner,
     secrets?: Array<string | undefined>,
+    previousDigest?: string,
   ): Promise<{ entry: PersonalOperationEntry; claimed: boolean }> {
     return withPersonalLock(this.filePath, async () => {
       const state = await this.#read();
@@ -108,6 +109,8 @@ export class PersonalOperationStore {
         entry.endpoint === endpoint &&
         entry.subject === owner?.subject &&
         entry.serverId === owner?.serverId;
+      const matchesInput = (entry: PersonalOperationEntry) =>
+        entry.operation === operation && (entry.digest === digest || entry.digest === previousDigest);
       // Old journals contain only a session ID. The current authenticated session
       // can prove that one session's owner, but cannot prove an earlier session's.
       if (owner) {
@@ -117,8 +120,7 @@ export class PersonalOperationStore {
             !entry.completed &&
             (entry.endpoint === endpoint ||
               entry.endpoint.startsWith(`${endpoint}#session=`)) &&
-            ((entry.operation === operation && entry.digest === digest) ||
-              entry.key === explicitKey),
+            (matchesInput(entry) || entry.key === explicitKey),
         );
         const unknown = legacy.find(
           (entry) => entry.endpoint !== `${endpoint}#session=${owner.sessionId}`,
@@ -145,27 +147,23 @@ export class PersonalOperationStore {
       const existing = explicitKey
         ? state.entries.find((entry) => entry.key === explicitKey)
         : state.entries.find(
-            (entry) =>
-              !entry.completed &&
-              matchesOwner(entry) &&
-              entry.operation === operation &&
-              entry.digest === digest,
+            (entry) => !entry.completed && matchesOwner(entry) && matchesInput(entry),
           );
       if (existing) {
-        if (
-          !matchesOwner(existing) ||
-          existing.operation !== operation ||
-          existing.digest !== digest
-        )
+        if (!matchesOwner(existing) || !matchesInput(existing))
           throw new CliError(
             "CONFIG_CONFLICT",
             "Operation key belongs to a different endpoint, target or content",
             { exitCode: exitCodes.configConflict },
           );
-        if (existing.attempted || existing.completed) return { entry: existing, claimed: false };
-        existing.attempted = true;
-        await saveJournal(this.filePath, state);
-        return { entry: existing, claimed: true };
+        const claimed = !existing.attempted && !existing.completed;
+        // Remember a verified legacy spelling so later retries can use the trimmed target.
+        if (claimed || existing.digest !== digest) {
+          existing.digest = digest;
+          if (claimed) existing.attempted = true;
+          await saveJournal(this.filePath, state);
+        }
+        return { entry: existing, claimed };
       }
       const entry = {
         key: explicitKey ?? randomUUID(),

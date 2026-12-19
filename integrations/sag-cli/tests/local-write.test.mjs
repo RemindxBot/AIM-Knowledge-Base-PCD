@@ -154,14 +154,15 @@ test("unknown operations, route injection, implicit targets and arbitrary connec
     { operation: "documents.delete", ...document, documentId: "a#b" },
     { operation: "documents.reprocess", ...document, confirmationToken: "not-issued-".repeat(4) },
     { operation: "documents.delete", sourceId: "S_1" },
-  ]) await rejects(write(input), "INVALID_ARGUMENT", 2);
+  ]) await rejects(write(input, { approveDelete: assert.fail }), "INVALID_ARGUMENT", 2);
   assert.deepEqual(calls, []);
 });
 
 test("no keychain user or a connector credential cannot trigger a request", async () => {
   for (const credential of [null, "", "sag_local_synthetic", "sag_local_a.b.c", "invalid session"]) {
-    const { write, calls } = await fixture({ credential });
-    await rejects(write(source), "AUTH_REQUIRED", 20);
+    const calls = [];
+    const context = fixture({ credential, respond: request => { calls.push(request); } });
+    await rejects(context.then(({ write }) => write(source)), "AUTH_REQUIRED", 20);
     assert.deepEqual(calls, []);
   }
 });
@@ -209,9 +210,9 @@ test("invalid user response never becomes an operation grant", async () => {
 
 for (const [step, status, code, exit, reason] of [
   [2, 404, "RESOURCE_NOT_FOUND", 30],
-  [3, 401, "AUTH_REQUIRED", 20], [3, 401, "AUTH_EXPIRED", 20, "expired_token"],
+  [3, 401, "AUTH_REQUIRED", 20, "unauthorized"], [3, 401, "AUTH_EXPIRED", 20, "expired_token"],
   [3, 403, "PERMISSION_DENIED", 21],
-  [5, 401, "AUTH_REQUIRED", 20], [5, 403, "PERMISSION_DENIED", 21],
+  [5, 401, "AUTH_REQUIRED", 20, "unauthorized"], [5, 403, "PERMISSION_DENIED", 21],
   [5, 409, "DOCUMENT_NOT_READY", 31], [5, 422, "INVALID_ARGUMENT", 2],
   [5, 429, "RATE_LIMITED", 10], [5, 503, "SERVICE_NOT_READY", 11],
 ]) {

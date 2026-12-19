@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { client, info, session } from "./support/device.mjs";
 import { mockSag } from "./support/mock-sag.mjs";
 
 const source = {
@@ -225,10 +226,12 @@ for (const [status, exitCode, code] of [[401, 20, "AUTH_REQUIRED"], [403, 21, "P
   test("required source list HTTP " + status + " preserves exit and suppresses unsafe metadata", async (t) => {
     const { run, requests } = await mockSag(t, () => ({
       status, headers: { "x-request-id": "private-value" },
-      body: { error: { message: "private-value", code: "private-value", ...privateData } },
+      body: { error: { message: "private-value", code: "private-value", hint: "private-value", ...privateData } },
     }));
     const error = failure(await run("capabilities", "--json"), exitCode, code);
     assert.equal(error.status, status);
+    if (status === 401) assert.match(error.hint, /sag auth login/);
+    else assert.equal(error.hint, undefined);
     assert.equal(error.details.status, "reachable");
     assert.equal(error.details.sourceCount, null);
     assert.equal(error.details.permissions["sources.list"], status === 403 ? "denied" : "unknown");
@@ -238,6 +241,7 @@ for (const [status, exitCode, code] of [[401, 20, "AUTH_REQUIRED"], [403, 21, "P
     assert.equal(human.code, exitCode);
     assert.equal(human.stdout, "");
     assert.ok(human.stderr.includes(code));
+    assert.equal(human.stderr.includes("sag auth login"), status === 401);
     assertRoutes(requests.slice(1), [sourcesPath]);
   });
 }
@@ -272,15 +276,16 @@ test("timeout while listing sources does not claim the service is offline", asyn
   assertRoutes(requests, [sourcesPath]);
 });
 
+const doctorRoutes = {
+  "/": { name: "SAG", version: "0.0.4", docs: "/docs" },
+  "/api/v1/system/ready": { status: "ready", db: true },
+  "/api/v1/auth/me": { id: "user", email: "user@example.invalid", name: "Tester" },
+  [sourcesPath]: [source],
+  "/api/v1/sources/A/documents": [],
+};
+
 test("legacy source list and doctor retain their sag.cli.v1 result shapes", async (t) => {
-  const routes = {
-    "/": { name: "SAG", version: "0.0.4", docs: "/docs" },
-    "/api/v1/system/ready": { status: "ready", db: true },
-    "/api/v1/auth/me": { id: "user", email: "user@example.invalid", name: "Tester" },
-    [sourcesPath]: [source],
-    "/api/v1/sources/A/documents": [],
-  };
-  const { run, requests } = await mockSag(t, ({ path }) => ({ body: routes[path] }));
+  const { run, requests } = await mockSag(t, ({ path }) => ({ body: doctorRoutes[path] }));
   assert.deepEqual(success(await run("source", "list", "--json")), [source]);
   assertRoutes(requests, [sourcesPath]);
   const doctor = success(await run("doctor", "--json"));
@@ -289,24 +294,42 @@ test("legacy source list and doctor retain their sag.cli.v1 result shapes", asyn
   assert.equal(doctor.summary.documents, 0);
   assert.deepEqual(doctor.checks.map(c => c.name), ["service", "readiness", "authentication", "sources", "documents"]);
   assert.equal(doctor.checks[0].code, "SAG_REACHABLE");
-  assertRoutes(requests.slice(1), Object.keys(routes));
+  assert.equal(doctor.checks.at(-1).code, "NO_DOCUMENTS");
+  assertRoutes(requests.slice(1), Object.keys(doctorRoutes));
+});
+
+test("doctor distinguishes pausing and deletion states from ready documents", async (t) => {
+  const statuses = ["pausing", "deleting", "delete_failed"];
+  const documents = statuses.map((status, index) => ({
+    id: "D" + index, source_id: "B", filename: "sample.txt", content_type: "text/plain", size_bytes: 1,
+    status, chunk_count: 0, event_count: 0, progress: 0, token_usage: 0, error: null,
+    created_at: source.created_at, updated_at: source.updated_at,
+  }));
+  const routes = {
+    ...doctorRoutes,
+    [sourcesPath]: [source, { ...source, id: "B", document_count: documents.length }],
+    "/api/v1/sources/B/documents": documents,
+  };
+  const { run } = await mockSag(t, ({ path }) => ({ body: routes[path] }));
+  const doctor = success(await run("doctor", "--json"));
+  const check = doctor.checks.find(item => item.name === "documents");
+  assert.equal(doctor.status, "warn");
+  assert.equal(check.code, "DOCUMENTS_PROCESSING");
+  assert.match(check.hint, /--source B/);
+  for (const status of statuses) {
+    assert.equal(doctor.summary.documentStatuses[status], 1);
+    assert.ok(check.detail.includes("1 " + status));
+  }
+  for (const document of documents) document.status = "ready";
+  assert.equal(success(await run("doctor", "--json")).status, "pass");
 });
 
 test("existing device doctor still uses its info and session checks", async (t) => {
-  const profile = { apiBasePath: "/client/v1/api", authMode: "device" };
-  const date = "2027-01-01T00:00:00Z";
-  const info = {
-    protocol: "client-v1", deployment: "standard", server_id: "test",
-    api_base_path: profile.apiBasePath, auth_methods: ["device"], verification_uri: null,
-  };
-  const session = {
-    session_id: "example", scope: "test", generation: 1, access_expires_at: date,
-    refresh_expires_at: date, absolute_expires_at: date, user: { id: "sample", name: "Test" },
-  };
+  const profile = { apiBasePath: info.api_base_path, authMode: "device" };
   const { run, requests } = await mockSag(t, ({ path }) =>
     ({ body: path.endsWith("/info") ? info : session }), { profile });
   const doctor = success(await run("doctor", "--json"));
   assert.equal(doctor.protocol, "client-v1");
   assert.deepEqual(doctor.checks.map((check) => check.code), ["CLIENT_V1", "SESSION_ACTIVE"]);
-  assertRoutes(requests, ["/client/v1/info", "/client/v1/session"]);
+  assertRoutes(requests, [client + "/info", client + "/session"]);
 });

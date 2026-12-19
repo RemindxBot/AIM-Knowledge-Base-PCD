@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+// Larger delays overflow Node's timers and can expire almost immediately.
+export const MAX_TIMEOUT_MS = 2_147_483_647;
+const timeoutMs = z.number().int().min(1).max(MAX_TIMEOUT_MS);
+
 export const profileSchema = z.object({
   url: z.string(),
   credentialRef: z.string().min(1),
@@ -11,10 +15,10 @@ export const profileSchema = z.object({
   webUrl: z.string().optional(),
   timeouts: z
     .object({
-      connectionMs: z.number().int().positive(),
-      retrievalMs: z.number().int().positive(),
-      uploadMs: z.number().int().positive(),
-      jobWaitMs: z.number().int().positive(),
+      connectionMs: timeoutMs,
+      retrievalMs: timeoutMs,
+      uploadMs: timeoutMs,
+      jobWaitMs: timeoutMs,
     })
     .optional(),
   defaults: z.object({
@@ -33,3 +37,7 @@ export type CliConfig = Omit<z.infer<typeof cliConfigSchema>, "version"> & {
   version: 1 | 2;
 };
 export const emptyConfig = (): CliConfig => ({ version: 2, profiles: {} });
+
+export function getOwnProfile(config: CliConfig, name: string): Profile | undefined {
+  return Object.hasOwn(config.profiles, name) ? config.profiles[name] : undefined;
+}

@@ -44,8 +44,8 @@ async function fixture(t, changeOnDiscovery = false) {
   const { home, calls } = mock;
   const file = join(home, filename);
   await writeFile(file, content);
-  async function run(exit = 0, ...flags) {
-    const result = await mock.run("document", "upload", file, "--source", receipt.source_id,
+  async function run(exit = 0, source = receipt.source_id, ...flags) {
+    const result = await mock.run("document", "upload", file, "--source", source,
       "--operation-key", key, "--json", ...flags);
     assert.doesNotMatch(result.stdout + result.stderr, sensitive);
     const parsed = JSON.parse(result.stdout);
@@ -74,7 +74,7 @@ test("device upload sends one multipart file, preserves receipt, and --wait reco
   const { home, run, calls, uploads } = await fixture(t);
   assert.deepEqual(await run(), { ...receipt, operationKey: key });
   assert.deepEqual(calls, [...identity, ["POST", docs, true]]);
-  const waited = await run(0, "--wait", "--timeout", "5000");
+  const waited = await run(0, " " + receipt.source_id + " ", "--wait", "--timeout", "5000");
   assert.equal(waited.accepted, true);
   assert.equal(waited.status, "pending");
   assert.equal(waited.job.id, receipt.job_id);

@@ -1,15 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { parse, stringify } from "yaml";
-import { normalizeApiBasePath } from "@zleap-ai/sag-sdk/personal";
 
 import { CliError, exitCodes } from "../../../shared/cli/errors.js";
-import { parseConnectionUrl, validateProfileName } from "./resolve.js";
+import { withFileLock } from "../authentication/session-store.js";
+import { parseApiBasePath, parseConnectionUrl, profileOrThrow, validateProfileName } from "./resolve.js";
 import {
   cliConfigSchema,
   emptyConfig,
+  getOwnProfile,
+  MAX_TIMEOUT_MS,
+  profileSchema,
   type CliConfig,
   type Profile,
 } from "./schema.js";
@@ -56,22 +60,28 @@ export class ConfigStore {
     }
   }
 
-  async save(config: CliConfig): Promise<void> {
-    const validated = cliConfigSchema.parse({
-      ...config,
-      version: 2,
-      profiles: Object.fromEntries(
-        Object.entries(config.profiles).map(([name, profile]) => [
-          name,
-          normalizeProfile(profile),
-        ]),
-      ),
+  // An atomic rename protects readers. Lock the entire edit so two CLI
+  // processes cannot overwrite each other's changes to the same YAML file.
+  async #update<T>(edit: (config: CliConfig) => T): Promise<T> {
+    const unavailable = () => new CliError("CONFIG_CONFLICT", "Cannot lock the CLI config", {
+      exitCode: exitCodes.configConflict,
     });
+    await mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 })
+      .catch(() => { throw unavailable(); });
+    return withFileLock(this.filePath, async () => {
+      const config = await this.load();
+      const result = edit(config);
+      await this.#save(config);
+      return result;
+    }, unavailable);
+  }
+
+  async #save(config: CliConfig): Promise<void> {
+    const validated = cliConfigSchema.parse({ ...config, version: 2 });
     const directory = path.dirname(this.filePath);
-    await mkdir(directory, { recursive: true, mode: 0o700 });
     const temporaryPath = path.join(
       directory,
-      `.${path.basename(this.filePath)}.${process.pid}.${Date.now()}.tmp`,
+      `.${path.basename(this.filePath)}.${randomUUID()}.tmp`,
     );
     try {
       await writeFile(temporaryPath, stringify(validated), {
@@ -92,55 +102,40 @@ export class ConfigStore {
   ): Promise<ProfileSummary> {
     validateProfileName(name);
     const endpoint = parseConnectionUrl(url);
-    const parsedUrl = new URL(url);
     const apiBasePath =
       options.apiBasePath ??
       endpoint.apiBasePath ??
-      (parsedUrl.pathname.replace(/\/$/u, "").endsWith("/client/v1/api")
-        ? parsedUrl.pathname.replace(/\/$/u, "")
-        : options.authMode === "device" || options.deployment === "fnos"
-          ? "/client/v1/api"
-          : "/api/v1");
-    const normalizedUrl = endpoint.url;
-    const config = await this.load();
-    const existing = config.profiles[name];
-    if (existing && existing.url !== normalizedUrl) {
-      throw new CliError(
-        "CONFIG_CONFLICT",
-        `Profile already points to a different SAG origin: ${name}`,
-        {
-          exitCode: exitCodes.configConflict,
-          hint: "Remove the profile first or choose another name.",
-        },
-      );
-    }
-    const profile: Profile = normalizeProfile(
-      existing ?? {
-        url: normalizedUrl,
+      (options.authMode === "device" || options.deployment === "fnos" ? "/client/v1/api" : "/api/v1");
+    return this.#update((config) => {
+      const existing = getOwnProfile(config, name);
+      if (existing && existing.url !== endpoint.url) {
+        throw new CliError(
+          "CONFIG_CONFLICT",
+          `Profile already points to a different SAG origin: ${name}`,
+          {
+            exitCode: exitCodes.configConflict,
+            hint: "Remove the profile first or choose another name.",
+          },
+        );
+      }
+      const profile = normalizeProfile({
+        ...existing,
         ...options,
+        url: endpoint.url,
         // Separate re-created profiles and same-name profiles in other configs.
-        credentialRef: `sag-cli/${name}/${randomUUID()}`,
+        credentialRef: existing?.credentialRef ?? `sag-cli/${name}/${randomUUID()}`,
         apiBasePath,
-      },
-    );
-    if (
-      existing &&
-      JSON.stringify(normalizeProfile({ ...existing, ...options, apiBasePath })) !==
-        JSON.stringify(profile)
-    )
-      throw new CliError(
-        "CONFIG_CONFLICT",
-        "Profile already has different connection settings; use a new profile name",
-        { exitCode: exitCodes.configConflict },
-      );
-    config.profiles[name] = profile;
-    config.currentProfile ??= name;
-    await this.save(config);
-    return {
-      name,
-      current: config.currentProfile === name,
-      ...profile,
-    };
+      });
+      if (existing && !isDeepStrictEqual(profile, existing))
+        throw new CliError(
+          "CONFIG_CONFLICT",
+          "Profile already has different connection settings; use a new profile name",
+          { exitCode: exitCodes.configConflict },
+        );
+      config.profiles[name] = profile;
+      config.currentProfile ??= name;
+      return { name, current: config.currentProfile === name, ...profile };
+    });
   }
 
   async listProfiles(): Promise<ProfileSummary[]> {
@@ -157,7 +152,8 @@ export class ConfigStore {
   async getProfile(name?: string): Promise<ProfileSummary> {
     const config = await this.load();
     const selectedName = name ?? config.currentProfile;
-    if (!selectedName || !config.profiles[selectedName]) {
+    const profile = selectedName && getOwnProfile(config, selectedName);
+    if (!selectedName || !profile) {
       throw new CliError("RESOURCE_NOT_FOUND", "Profile not found", {
         exitCode: exitCodes.resourceNotFound,
         hint: "Run `sag profile add <name> <url>` first.",
@@ -166,65 +162,55 @@ export class ConfigStore {
     return {
       name: selectedName,
       current: config.currentProfile === selectedName,
-      ...config.profiles[selectedName],
+      ...profile,
     };
   }
 
   async useProfile(name: string): Promise<ProfileSummary> {
-    const config = await this.load();
-    validateProfileName(name);
-    const profile = config.profiles[name];
-    if (!profile) {
-      throw new CliError("RESOURCE_NOT_FOUND", `Profile not found: ${name}`, {
-        exitCode: exitCodes.resourceNotFound,
-      });
-    }
-    config.currentProfile = name;
-    await this.save(config);
-    return { name, current: true, ...profile };
+    return this.#update((config) => {
+      const profile = profileOrThrow(config, name);
+      config.currentProfile = name;
+      return { name, current: true, ...profile };
+    });
   }
 
   async removeProfile(name: string): Promise<void> {
-    const config = await this.load();
-    validateProfileName(name);
-    if (!config.profiles[name]) {
-      throw new CliError("RESOURCE_NOT_FOUND", `Profile not found: ${name}`, {
-        exitCode: exitCodes.resourceNotFound,
-      });
-    }
-    delete config.profiles[name];
-    if (config.currentProfile === name) {
-      config.currentProfile = Object.keys(config.profiles).sort()[0];
-      if (!config.currentProfile) {
-        delete config.currentProfile;
+    return this.#update((config) => {
+      profileOrThrow(config, name);
+      delete config.profiles[name];
+      if (config.currentProfile === name) {
+        config.currentProfile = Object.keys(config.profiles).sort()[0];
+        if (!config.currentProfile) delete config.currentProfile;
       }
-    }
-    await this.save(config);
+    });
   }
+}
+
+function invalid(message: string) {
+  return new CliError("INVALID_ARGUMENT", message, { exitCode: exitCodes.invalidArgument });
 }
 
 export function normalizeProfile(profile: Profile): Profile {
   const endpoint = parseConnectionUrl(profile.url);
-  const apiBasePath = normalizeApiBasePath(
+  const apiBasePath = parseApiBasePath(
     profile.apiBasePath ?? endpoint.apiBasePath ?? "/api/v1",
   );
   const authMode =
     profile.authMode ?? (apiBasePath.endsWith("/client/v1/api") ? "device" : "legacy");
   if ((authMode === "device") !== apiBasePath.endsWith("/client/v1/api"))
-    throw new Error("Profile authentication mode and API prefix disagree");
+    throw invalid("Profile authentication mode and API prefix disagree");
   const url = endpoint.url;
   if (profile.credentialStore === "file" && authMode !== "device")
-    throw new CliError(
-      "INVALID_ARGUMENT",
-      "File session stores require device authentication",
-      { exitCode: exitCodes.invalidArgument },
-    );
+    throw invalid("File session stores require device authentication");
   if (
     profile.credentialStore === "file" &&
     (!profile.sessionFile || !path.isAbsolute(profile.sessionFile))
   )
-    throw new Error("File sessions require an explicit absolute sessionFile");
+    throw invalid("File sessions require an explicit absolute --session-file");
+  if (!profileSchema.shape.timeouts.safeParse(profile.timeouts).success)
+    throw invalid(`Profile timeouts must be integer milliseconds from 1 to ${MAX_TIMEOUT_MS}`);
   if (profile.webUrl) {
+    if (!URL.canParse(profile.webUrl)) throw invalid("Invalid profile Web URL");
     const web = new URL(profile.webUrl);
     if (
       !["http:", "https:"].includes(web.protocol) ||
@@ -232,7 +218,7 @@ export function normalizeProfile(profile: Profile): Profile {
       web.password ||
       web.hash
     )
-      throw new Error("Unsafe profile Web URL");
+      throw invalid("Unsafe profile Web URL");
   }
   return {
     ...profile,

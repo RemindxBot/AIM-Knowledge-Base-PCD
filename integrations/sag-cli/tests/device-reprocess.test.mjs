@@ -34,7 +34,7 @@ async function fixture(t, confirmationRequired = false) {
     writes.push({ correctKey: operationKey === key, empty: body === null, matched });
     if (!challenge) return { body: receipt };
     return { status: 409, body: { error: {
-      code: "document_restart_required", restart_reason: "confirmation_expired",
+      code: "document_restart_required", restart_reason: expired ? "confirmation_expired" : "legacy_checkpoint",
       message: "Confirmation required " + issued, confirmation_token: issued,
     } } };
   });

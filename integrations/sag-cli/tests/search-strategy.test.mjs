@@ -154,24 +154,28 @@ test("an effective strategy change alone does not overwrite fallback_used=false"
   assert.deepEqual(requests, [discovery, search({ strategy: "multi_es_fast" })]);
 });
 
-for (const [status, problemCode, code, exit] of [
+for (const [status, problemCode, code, exit, strategy = "multi_jev"] of [
   [400, "jev_not_configured", "SERVICE_NOT_READY", 11],
   [400, "vector_provider_lacks_lexical", "SERVICE_NOT_READY", 11],
   [401, "auth_required", "AUTH_REQUIRED", 20],
   [403, "forbidden", "PERMISSION_DENIED", 21],
+  [422, "too_many_search_sources", "INVALID_ARGUMENT", 2, "vector"],
+  [422, "too_many_search_sources", "INVALID_ARGUMENT", 2],
   [422, "validation_error", "INVALID_RESPONSE", 70],
   [503, "backend_down", "SERVICE_NOT_READY", 11],
 ]) {
-  test("backend " + status + " " + problemCode + " is returned without retry", async (t) => {
+  test(strategy + " reports HTTP " + status + " " + problemCode + " without retry", async (t) => {
+    const message = code === "INVALID_ARGUMENT" ? "private-message" : "Rejected";
     const { requests, run } = await mockSag(t, ({ method }) => method === "GET"
       ? { body: capabilities }
-      : { status, body: { error: { code: problemCode, message: "Rejected", stage: "retrieve" } } });
-    const error = output(await run("search", "sample", "--strategy", "multi_jev",
-      "--source", "A", "--json"), exit);
+      : { status, body: { error: { code: problemCode, message, stage: "retrieve" } } });
+    const error = output(await run("search", "sample", "--strategy", strategy, "--source", "A", "B", "--json"), exit);
     assert.equal(error.code, code);
     assert.equal(error.status, status);
     assert.equal(error.problemCode, problemCode);
-    assert.deepEqual(requests, [discovery, search({ strategy: "multi_jev", source_ids: ["A"] })]);
+    if (code === "INVALID_ARGUMENT") assert.match(error.hint, /--source/);
+    const post = search({ strategy, source_ids: ["A", "B"] });
+    assert.deepEqual(requests, strategy === "vector" ? [post] : [discovery, post]);
   });
 }
 

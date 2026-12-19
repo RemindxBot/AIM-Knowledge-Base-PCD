@@ -93,30 +93,41 @@ async function requestSearch(
   options: SearchOptions,
 ) {
   const { strategy } = options;
-  const input: Omit<SearchInput, "strategy"> = {
+  const input: SearchInput = {
     query,
     ...(options.sourceIds ? { source_ids: options.sourceIds } : {}),
     ...(options.topK !== undefined ? { top_k: options.topK } : {}),
     save_exploration: false,
   };
-  if (strategy !== "multi_es_fast" && strategy !== "multi_jev") {
-    return context.client.search({ ...input, ...(strategy !== undefined ? { strategy } : {}) });
+  const extended = strategy === "multi_es_fast" || strategy === "multi_jev";
+  let client = context.client;
+  if (extended) {
+    // Validate before the optional capability read as well as the SDK search.
+    const length = query.trim().length;
+    if (!length || length > 4000) {
+      throw new CliError("INVALID_ARGUMENT", length ? "Query must not exceed 4000 characters" : "Query is required", {
+        exitCode: exitCodes.invalidArgument,
+      });
+    }
+    await checkStrategy(context, strategy);
+    client = strategyClient(context.clientOptions, strategy);
+  } else if (strategy !== undefined) {
+    input.strategy = strategy;
   }
-  // Validate before the optional capability read as well as the SDK search.
-  const length = query.trim().length;
-  if (!length || length > 4000) {
-    throw new CliError("INVALID_ARGUMENT", length ? "Query must not exceed 4000 characters" : "Query is required", {
-      exitCode: exitCodes.invalidArgument,
-    });
-  }
-  await checkStrategy(context, strategy);
   try {
-    return await strategyClient(context.clientOptions, strategy).search(input);
+    return await client.search(input);
   } catch (error) {
+    if (!(error instanceof CliError)) throw error;
+    const { status, problemCode } = error.metadata;
+    if (status === 422 && problemCode === "too_many_search_sources") {
+      throw new CliError("INVALID_ARGUMENT", "Too many sources for a single search", {
+        exitCode: exitCodes.invalidArgument, ...error.metadata,
+        hint: "Specify fewer source IDs with --source.",
+      });
+    }
     // The server may disable a capability after discovery, or not expose it.
-    if (error instanceof CliError && error.metadata.status === 400) {
-      const reason = error.metadata.problemCode;
-      if (reason && disabledMessage(reason)) throw disabledStrategy(strategy, reason, 400);
+    if (extended && status === 400 && problemCode && disabledMessage(problemCode)) {
+      throw disabledStrategy(strategy, problemCode, status);
     }
     throw error;
   }

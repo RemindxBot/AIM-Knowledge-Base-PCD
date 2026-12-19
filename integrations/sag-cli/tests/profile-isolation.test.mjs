@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, rmdir, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -45,15 +45,67 @@ test("device authorization can reopen an existing private session without resett
   assert.deepEqual(await reopened.read(), { endpoint: url });
 });
 
+test("aliases of a new session file use the same private lock", async t => {
+  const home = await mkdtemp(join(tmpdir(), "sag-lock-"));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 3 }));
+  const dir = join(home, "private");
+  const lockNames = file => new FileSessionStore(file).exclusive(() => readdir(join(dir, ".personal-locks")));
+  const first = await lockNames(join(dir, "session.json"));
+  assert.equal(first.length, 1);
+  const aliasDir = process.platform === "win32" ? join(home, "PRIVATE") : dir;
+  const alias = process.platform === "win32" ? "SESSION.JSON" : "session.json";
+  assert.deepEqual(await lockNames(`${aliasDir}${sep}.${sep}${alias}`), first);
+});
+
 async function isolatedStore(t) {
   const home = await mkdtemp(join(tmpdir(), "sag-profile-"));
   const file = join(home, "config.yaml");
   t.after(async () => {
-    await unlink(file);
+    await rm(file, { force: true });
     await rmdir(home);
   });
   return new ConfigStore(file);
 }
+
+test("concurrent profile edits preserve both writers' changes", async t => {
+  const first = await isolatedStore(t);
+  const second = new ConfigStore(first.filePath);
+  await first.addProfile("old", url);
+  await Promise.all([first.addProfile("a", url), second.addProfile("b", url)]);
+  await Promise.all([first.useProfile("b"), second.removeProfile("old")]);
+  assert.deepEqual((await first.listProfiles()).map(p => [p.name, p.current]), [["a", false], ["b", true]]);
+});
+
+test("profile names inherited from Object must be explicitly configured", async t => {
+  const store = await isolatedStore(t);
+  const missing = { code: "RESOURCE_NOT_FOUND" };
+  assert.throws(() => resolveConnection({ profile: "constructor" }, {}, config), missing);
+  await assert.rejects(store.getProfile("constructor"), missing);
+  await assert.rejects(store.useProfile("toString"), missing);
+  await assert.rejects(store.removeProfile("valueOf"), missing);
+  const added = await store.addProfile("constructor", url);
+  assert.equal((await store.getProfile()).credentialRef, added.credentialRef);
+  assert.equal(resolveConnection({}, {}, await store.load()).url, url);
+});
+
+test("profile options reject invalid inputs while invalid saved timeouts report config conflicts", async t => {
+  const store = await isolatedStore(t);
+  const timeouts = { connectionMs: 1, retrievalMs: 1, uploadMs: 2_147_483_647, jobWaitMs: 1 };
+  await store.addProfile("work", url, { timeouts });
+  for (const options of [
+    { authMode: "device", apiBasePath: "/api/v1" }, { apiBasePath: "/bad" },
+    { authMode: "device", credentialStore: "file", sessionFile: "relative" },
+    { webUrl: "bad" }, { webUrl: "file:///private" },
+    { timeouts: { ...timeouts, uploadMs: 2_147_483_648 } },
+  ]) {
+    await assert.rejects(store.addProfile("bad", url, options), { code: "INVALID_ARGUMENT", exitCode: 2 });
+  }
+  const saved = await store.load();
+  assert.deepEqual(saved.profiles.work.timeouts, timeouts);
+  saved.profiles.work.timeouts.connectionMs = 2_147_483_648;
+  await writeFile(store.filePath, JSON.stringify(saved));
+  await assert.rejects(store.load(), { code: "CONFIG_CONFLICT", exitCode: 50 });
+});
 
 test("existing authorizations survive reload, new and re-created profiles use distinct keys", async t => {
   const store = await isolatedStore(t);

@@ -1,5 +1,7 @@
 import { CliError, exitCodes } from "../../../shared/cli/errors.js";
 import type { CredentialStore } from "../../../shared/credentials/store.js";
+import { toPersonalCliError } from "../knowledge/client.js";
+import { trustedUserToken } from "../knowledge/local-write.js";
 
 export interface AuthUser {
   id: string;
@@ -36,6 +38,22 @@ interface LogoutInput {
   store: CredentialStore;
 }
 
+export function requireKeychain(store: CredentialStore): void {
+  if (store.kind !== "keychain")
+    throw new CliError("CONFIG_CONFLICT", "Saving a SAG login requires a system keychain", {
+      exitCode: exitCodes.configConflict,
+      hint: "Enable the system keychain or use a personal SAG_TOKEN. Device profiles can use --credential-store file with --session-file.",
+    });
+}
+
+export function personalToken(token: string): string {
+  try {
+    return trustedUserToken(token);
+  } catch (error) {
+    throw toPersonalCliError(error);
+  }
+}
+
 export async function login(input: LoginInput): Promise<AuthStatus> {
   const environmentToken = input.environmentToken?.trim();
   if (environmentToken) {
@@ -43,7 +61,7 @@ export async function login(input: LoginInput): Promise<AuthStatus> {
       throw new CliError("CONFIG_CONFLICT", "Unset SAG_TOKEN before signing in by name", {
         exitCode: exitCodes.configConflict,
       });
-    const user = await input.validate(environmentToken);
+    const user = await input.validate(personalToken(environmentToken));
     return {
       authenticated: true,
       credentialRef: input.credentialRef,
@@ -51,6 +69,7 @@ export async function login(input: LoginInput): Promise<AuthStatus> {
       user,
     };
   }
+  requireKeychain(input.store);
   const name = (input.name ?? (await input.promptName())).trim();
   if (!name) {
     throw new CliError("INVALID_ARGUMENT", "A SAG user name is required", {
@@ -59,7 +78,7 @@ export async function login(input: LoginInput): Promise<AuthStatus> {
     });
   }
   const { accessToken, user } = await input.authenticate(name);
-  await input.store.set(input.credentialRef, accessToken);
+  await input.store.set(input.credentialRef, personalToken(accessToken));
   return {
     authenticated: true,
     credentialRef: input.credentialRef,
@@ -78,7 +97,7 @@ export async function status(input: StatusInput): Promise<AuthStatus> {
       credentialStore: input.store.kind,
     };
   }
-  const user = await input.validate(token);
+  const user = await input.validate(personalToken(token));
   return {
     authenticated: true,
     credentialRef: input.credentialRef,

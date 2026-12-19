@@ -265,3 +265,16 @@ test("existing read still requests document lines starting at one via the SDK", 
   assert.equal(human.stdout, "notes.md · lines 1-1 / 2\n第一行\n");
   assert.deepEqual(requests, Array(2).fill({ ...request, path: "/api/v1/sources/A/documents/D/read?offset=1&limit=1" }));
 });
+
+test("integer options reject partial numbers and invalid bounds before any request", async t => {
+  const { run, requests, origin } = await mockSag(t, () => ({ status: 500 }));
+  const read = ["read", "D", "--source", "A"];
+  const grep = ["grep", "term", "--source", "A", "--limit"];
+  for (const args of [
+    [...read, "--offset", "1.9"], [...read, "--offset", "0"], [...read, "--limit", "501"],
+    [...grep, "10x"], [...grep, "101"],
+    ["profile", "add", "work", origin, "--timeout", "3000ms"],
+    ["job", "wait", "J", "--interval", "1e3"],
+  ]) output(await run(...args, "--json"), 2, "INVALID_ARGUMENT");
+  assert.deepEqual(requests, []);
+});

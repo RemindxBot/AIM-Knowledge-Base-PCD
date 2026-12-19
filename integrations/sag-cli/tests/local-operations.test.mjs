@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { approveDelete } from "./support/local-write.mjs";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile, writeFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -97,7 +98,25 @@ test("generated key survives a retry with no key and a fresh explicit key allows
   assert.equal(writes(client), 2);
 });
 
+test("cancelling after the journal claim but before fetch allows a safe retry", async t => {
+  const client = await fixture({ respond: accepted });
+  const cancel = new AbortController();
+  const any = AbortSignal.any;
+  t.mock.method(AbortSignal, "any", signals => {
+    if (signals.includes(cancel.signal) && existsSync(journal(client))) cancel.abort(token);
+    return any(signals);
+  });
+  await assert.rejects(client.write(text, { ...options, signal: cancel.signal }),
+    { code: "REQUEST_CANCELLED", exitCode: 130 });
+  assert.equal(writes(client), 0);
+  assert.deepEqual(JSON.parse(await read(client)).entries, []);
+  assert.equal((await client.write(text, options)).outcome, "confirmed");
+  assert.equal(writes(client), 1);
+});
+
 for (const [name, status, code, outcome] of [
+  ["unauthorized", 401, "AUTH_REQUIRED", "failed"],
+  ["expired_token", 401, "AUTH_EXPIRED", "failed"],
   ["denied", 403, "PERMISSION_DENIED", "failed"],
   ["invalid input", 422, "INVALID_ARGUMENT", "failed"],
   ["lease conflict", 409, "DOCUMENT_NOT_READY", "unknown"],
@@ -117,11 +136,13 @@ for (const [name, status, code, outcome] of [
         if (status === 0) throw new TypeError("private-network-failure");
         if (status === -1) return delay(1000, null, { signal });
         if (status === -2) { cancel.abort(); throw new Error("aborted"); }
+        if (status === 401) return Response.json({ error: { code: name, message: token } }, { status });
         return Response.json({ message: "private-error", confirmation_token: token }, { status });
       },
     });
     await assert.rejects(first.write(text, { ...options, signal: cancel.signal }), error => {
       assert.equal(error.code, code);
+      if (status === 401) assert.equal(error.exitCode, 20);
       assert.equal(error.metadata.details.outcome, outcome);
       assert.equal(error.metadata.details.operationKey, key);
       assert.match(error.hint, /operation get example-action-011/);
@@ -137,6 +158,7 @@ for (const [name, status, code, outcome] of [
       await assert.rejects(client.write(text, input), error => {
         assert.equal(error.metadata.details.outcome, outcome);
         if (outcome === "failed") assert.equal(error.code, code);
+        if (status === 401) assert.equal(error.exitCode, 20);
         return true;
       });
     }
@@ -152,17 +174,6 @@ test("no journal or claim is made when identity cannot be established", async ()
   await assert.rejects(client.inspect(key), { code: "AUTH_REQUIRED" });
   await assert.rejects(read(client), { code: "ENOENT" });
   assert.equal(writes(client), 0);
-});
-
-test("user token expiry on the business route stays a refusal on recovery", async () => {
-  const client = await fixture({ respond: ({ method }) => method === "POST" &&
-    Response.json({ error: { code: "expired_token", message: token } }, { status: 401 }) });
-  for (let n = 0; n < 2; n++) {
-    await assert.rejects(client.write(text, options), { code: "AUTH_EXPIRED", exitCode: 20 });
-  }
-  assert.equal((await client.inspect(key)).outcome, "failed");
-  assert.equal(writes(client), 1);
-  assert.doesNotMatch(await read(client), sensitive);
 });
 
 test("a receipt remains available to the caller if the local journal fails after acceptance", async () => {

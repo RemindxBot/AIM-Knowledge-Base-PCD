@@ -3,7 +3,7 @@ import path from "node:path";
 import { SagSdkError } from "@zleap-ai/sag-sdk";
 import { CliError, exitCodes } from "../../../shared/cli/errors.js";
 import { operationDigest, validateOperationKey } from "./operation-store.js";
-import { getLocalRecord, submitLocal, documentStatus } from "./local-operations.js";
+import { CancelledBeforeFetch, getLocalRecord, submitLocal, documentStatus } from "./local-operations.js";
 import { ingestFields } from "./ingest.js";
 import { LocalUpload, prepareLocalUpload } from "./local-upload.js";
 import { withFileLock } from "../authentication/session-store.js";
@@ -141,6 +141,8 @@ async function send(
   const upload = route.body instanceof FormData;
   const timeout = AbortSignal.timeout(upload ? options.uploadTimeoutMs ?? 120_000 : options.timeoutMs ?? 15_000);
   const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout;
+  // Only this check can prove that the write has not reached fetch.
+  if (cancellation?.aborted) throw new CancelledBeforeFetch();
   let response: Response | undefined;
   try {
     signal.throwIfAborted();

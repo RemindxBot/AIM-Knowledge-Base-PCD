@@ -4,9 +4,10 @@ import type { CredentialStore } from "../../shared/credentials/store.js";
 import { CliError, exitCodes } from "../../shared/cli/errors.js";
 import { toPersonalCliError, type SagClientOptions } from "./knowledge/client.js";
 import { isLoopback } from "./knowledge/local-api.js";
-import { createLocalWriteChannel, detectLoginMode, trustedUserToken } from "./knowledge/local-write.js";
+import { createLocalWriteChannel, detectLoginMode } from "./knowledge/local-write.js";
 import { discoverLocalOrigin } from "./profile/discovery.js";
 import type { ConfigStore } from "./profile/store.js";
+import { personalToken, requireKeychain } from "./authentication/auth.js";
 import {
   CredentialSessionStore,
   FileSessionStore,
@@ -63,6 +64,9 @@ export async function createRuntimeContext<TClient>(input: {
     input.environment,
     await input.configStore.load(),
   );
+  // Auto-detection would otherwise issue requests before the login storage check.
+  if (input.purpose === "login" && !connection.profile && !connection.apiBasePath && !connection.environmentToken)
+    requireKeychain(input.credentialStore);
   await discoverSession(connection, input.environment);
   const profile = connection.profile;
   const apiBasePath = connection.apiBasePath ?? profile?.apiBasePath ?? "/api/v1";
@@ -98,14 +102,15 @@ export async function createRuntimeContext<TClient>(input: {
       ...(verificationUri ? { verificationUri } : {}),
     });
     clientOptions.token = () => session!.accessToken();
-  } else {
+  } else if (!input.purpose || input.purpose === "doctor") {
+    // Login and status validate the credential they actually use. Logout must
+    // still be able to remove a bad credential without sending it anywhere.
     token ??= (await input.credentialStore.get(credentialRef)) ?? undefined;
-    if (token) clientOptions.token = token;
+    if (token) clientOptions.token = personalToken(token);
   }
-  if (connection.detectedMode && input.purpose !== "login" && input.purpose !== "logout") {
+  if (connection.detectedMode && !input.purpose && !token) {
     try {
-      if (token) trustedUserToken(token);
-      if (!input.purpose && !token && !(await session?.status())?.authenticated)
+      if (!(await session?.status())?.authenticated)
         throw new CliError("AUTH_REQUIRED", "SAG sign-in required. " + loginHint(connection), {
           exitCode: exitCodes.authRequired,
         });

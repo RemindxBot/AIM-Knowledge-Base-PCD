@@ -40,9 +40,6 @@ export function redact(value: unknown): unknown {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => {
         const normalizedKey = key.toLowerCase();
-        if (normalizedKey === "authorization" && typeof item === "string") {
-          return [key, redactString(item)];
-        }
         return [key, SENSITIVE_KEYS.has(normalizedKey) ? "[REDACTED]" : redact(item)];
       }),
     );
