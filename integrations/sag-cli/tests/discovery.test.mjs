@@ -17,10 +17,10 @@ async function fixture(t) {
   const home = await mkdtemp(join(tmpdir(), "sag-discovery-private-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const env = { HOME: home, USERPROFILE: home, APPDATA: join(home, "Roaming"), XDG_CONFIG_HOME: join(home, "xdg") };
-  const directory = process.platform === "win32" ? join(env.APPDATA, "SAG")
-    : process.platform === "darwin" ? join(home, "Library", "Application Support", "SAG")
-    : join(env.XDG_CONFIG_HOME, "sag");
-  return { env, file: join(directory, "dsh-connection.json"), custom: join(home, "private-export.json") };
+  const file = process.platform === "win32" ? join(env.APPDATA, "AIM-KB", "connection.json")
+    : process.platform === "darwin" ? join(home, "Library", "Application Support", "SAG", "dsh-connection.json")
+    : join(env.XDG_CONFIG_HOME, "sag", "dsh-connection.json");
+  return { env, file, custom: join(home, "private-export.json") };
 }
 
 async function publish(file, apiUrl) {
@@ -53,6 +53,18 @@ test("discovery prefers the actual desktop port, then configured port, public UR
   assert.equal(await discover(env), "http://127.0.0.1:8001");
   env.SAG_DESKTOP_PORT = "59999";
   assert.equal(await discover(env), "http://127.0.0.1:59999");
+});
+
+test("Windows uses the shared file under the user profile when APPDATA is missing", {
+  skip: process.platform !== "win32",
+}, async t => {
+  const { env } = await fixture(t);
+  delete env.APPDATA;
+  const roaming = join(env.USERPROFILE, "AppData", "Roaming");
+  await publish(join(roaming, "SAG", "dsh-connection.json"), "http://localhost:8123/api/v1");
+  assert.equal(await discover(env), "http://127.0.0.1:8000");
+  await publish(join(roaming, "AIM-KB", "connection.json"), "http://localhost:9123/api/v1");
+  assert.equal(await discover(env), "http://localhost:9123");
 });
 
 test("bad runtime hints do not fall through to an otherwise valid export", async t => {

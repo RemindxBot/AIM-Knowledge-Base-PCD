@@ -15,6 +15,8 @@ node ./dist/cli.js --json version
 node ./dist/cli.js --json auth status
 ```
 
+在 Windows 上，后端启动时会写入 `%APPDATA%\AIM-KB\connection.json`。CLI 和 DSH 插件共用这份文件自动发现本机服务。CLI 只读取 `apiUrl`，不会使用插件的访问令牌。请勿分享此文件。
+
 启动本机 SAG 后检查授权。未登录时，由用户在同一系统账号下运行 `node ./dist/cli.js auth login`。本地模式输入已有用户名，密码模式在浏览器批准设备。若需要手动打开审批页，使用 `--no-browser`。执行 `auth status` 核对身份后再查询。更换桌面账号不会自动切换 CLI 身份。
 
 ```sh

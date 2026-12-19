@@ -79,9 +79,10 @@ async function fixture(t) {
     assert.ok(basename(home).startsWith("sag-auto-connect-"));
     await rm(home, { recursive: true, force: true, maxRetries: 3 });
   });
-  const directory = process.platform === "darwin" ? join(home, "Library", "Application Support", "SAG")
-    : join(home, process.platform === "win32" ? "SAG" : "sag");
-  await mkdir(directory, { recursive: true });
+  const file = process.platform === "win32" ? join(home, "AIM-KB", "connection.json")
+    : process.platform === "darwin" ? join(home, "Library", "Application Support", "SAG", "dsh-connection.json")
+    : join(home, "sag", "dsh-connection.json");
+  await mkdir(dirname(file), { recursive: true });
   const env = {
     HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home,
     PATH: home, TMPDIR: home, TEMP: home, TMP: home, NO_COLOR: "1", MOCK_USER: "Alice",
@@ -90,7 +91,7 @@ async function fixture(t) {
   };
   async function select(port) {
     env.MOCK_ORIGIN = "http://localhost:" + port;
-    await writeFile(join(directory, "dsh-connection.json"), JSON.stringify({
+    await writeFile(file, JSON.stringify({
       schemaVersion: 1, apiUrl: env.MOCK_ORIGIN + "/api/v1", accessToken: "sag_local_unused",
     }));
   }

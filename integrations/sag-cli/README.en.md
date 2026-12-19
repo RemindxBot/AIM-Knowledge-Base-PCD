@@ -15,6 +15,8 @@ node ./dist/cli.js --json version
 node ./dist/cli.js --json auth status
 ```
 
+On Windows, the backend writes `%APPDATA%\AIM-KB\connection.json` at startup. The CLI and DSH plugin share this file for local discovery. The CLI uses only `apiUrl` and signs in separately. Keep the file private because it contains the plugin's access token.
+
 Start SAG and check the identity. If needed, run `node ./dist/cli.js auth login` as the OS user who runs the agent. Enter your existing SAG name in local mode or approve the device in your browser in password mode. Use `--no-browser` for manual approval. Check `auth status` again. Desktop account changes do not change CLI sessions.
 
 ```sh

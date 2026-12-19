@@ -23,10 +23,9 @@ function defaultDescriptor(environment: NodeJS.ProcessEnv): string | undefined {
   const home = windows ? environment.USERPROFILE : environment.HOME;
   const base = windows ? environment.APPDATA : mac ? undefined : environment.XDG_CONFIG_HOME;
   if (!base && !home) return undefined;
-  const directory = defaultAppConfigDirectory(windows || mac ? "SAG" : "sag", {
-    environment, homeDirectory: home ?? "",
-  });
-  return path.join(directory, "dsh-connection.json");
+  const options = { environment, homeDirectory: home ?? "" };
+  if (windows) return path.join(defaultAppConfigDirectory("AIM-KB", options), "connection.json");
+  return path.join(defaultAppConfigDirectory(mac ? "SAG" : "sag", options), "dsh-connection.json");
 }
 
 async function descriptorOrigin(file: string, optional: boolean): Promise<string> {
