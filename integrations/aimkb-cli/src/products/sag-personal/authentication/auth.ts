@@ -89,7 +89,7 @@ export async function login(input: LoginInput): Promise<AuthStatus> {
 
 export async function status(input: StatusInput): Promise<AuthStatus> {
   const token =
-    input.environmentToken?.trim() || (await input.store.get(input.credentialRef));
+    input.environmentToken?.trim() || (await input.store.get(input.credentialRef, personalToken));
   if (!token) {
     return {
       authenticated: false,

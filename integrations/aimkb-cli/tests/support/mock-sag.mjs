@@ -74,7 +74,7 @@ export async function mockSag(t, respond, {
   if (profile) {
     await writeFile(config, JSON.stringify({
       version: 2, currentProfile: "mock",
-      profiles: { mock: { url: origin, credentialRef: "mock", ...profile } },
+      profiles: { mock: { url: origin, credentialRef: "sag-cli/mock", ...profile } },
     }));
   }
   t.after(async () => {
@@ -85,8 +85,11 @@ export async function mockSag(t, respond, {
       await rm(join(home, "personal-operations.json"), { force: true });
       await rmdir(join(home, ".personal-locks")).catch(error => { if (error.code !== "ENOENT") throw error; });
     }
+    for (const name of [".sag-cli-credential-locks/.personal-locks", ".sag-cli-credential-locks"]) {
+      await rmdir(join(home, name)).catch(error => { if (error.code !== "ENOENT") throw error; });
+    }
     // Windows PowerShell can create empty directories while checking ACLs.
-    if (journal && process.platform === "win32") {
+    if (process.platform === "win32") {
       for (const name of ["AppData/Roaming", "AppData"]) {
         await rmdir(join(home, name)).catch(error => { if (error.code !== "ENOENT") throw error; });
       }

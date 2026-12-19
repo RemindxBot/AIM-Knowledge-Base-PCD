@@ -168,10 +168,11 @@ test("no keychain user or a connector credential cannot trigger a request", asyn
 });
 
 test("remote, direct URL, mismatched prefix, alternate credential and device reject before I/O", async () => {
+  await rejects(fixture({ override: { credentialRef: "sag-cli/other" } }), "CONFIG_CONFLICT", 50);
   for (const change of [
     { override: { url: "https://example.invalid" } }, { override: { url: "http://localhost.example.invalid:8000" } },
     { options: { url: origin, profile: "aim-local" } }, { environment: { SAG_URL: origin, SAG_TOKEN: token } },
-    { environment: { SAG_TOKEN: token } }, { override: { credentialRef: "sag-cli/other" } },
+    { environment: { SAG_TOKEN: token } },
     { override: { apiBasePath: "/other/api/v1" } }, { store: "memory" },
     { override: { authMode: "device", apiBasePath: "/client/v1/api" } },
   ]) {

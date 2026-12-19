@@ -48,7 +48,7 @@ async function fakeFetch(url, init = {}) {
 const keyring = new URL("./support/file-keyring.mjs", import.meta.url).href;
 const preload = moduleUrl("import {syncBuiltinESMExports} from 'node:module';" +
   "import fs from 'node:fs';import os from 'node:os';import net from 'node:net';" +
-  "os.homedir=()=>process.cwd();os.userInfo=()=>({homedir:process.cwd(),username:'mock-agent'});" +
+  "os.homedir=()=>process.cwd();" +
   "net.Socket.prototype.connect=()=>process.exit(96);syncBuiltinESMExports();" +
   "globalThis.fetch=" + fakeFetch.toString() + ";");
 
@@ -146,16 +146,75 @@ test("no profile: failed discovery does not fall back to another service or cred
   assert.deepEqual(await requests(), ["GET /"]);
 });
 
-test("aimkb reuses an existing SAG keychain login and stops when it expires", async t => {
+const legacyKey = ref => JSON.stringify(["@zleap-ai/sag-cli", ref]);
+const aimKey = ref => JSON.stringify(["@aim-lab/aimkb-cli", ref]);
+
+test("automatic discovery migrates only the matching login, then stops when it expires", async t => {
   const { env, run, requests } = await fixture(t);
   const id = createHash("sha256").update(env.MOCK_ORIGIN).digest("hex").slice(0, 16);
-  const key = JSON.stringify(["@zleap-ai/sag-cli", "sag-cli/direct-" + id]);
+  const ref = "sag-cli/direct-" + id;
   const token = `fake-personal-${new URL(env.MOCK_ORIGIN).port}-${env.MOCK_USER}`;
-  await writeFile(join(env.HOME, "keys.json"), JSON.stringify({ [key]: token }));
+  const keys = join(env.HOME, "keys.json");
+  const other = { [legacyKey("sag-cli/other")]: "unrelated" };
+  await writeFile(keys, JSON.stringify({ [legacyKey(ref)]: token, ...other }));
   assert.equal((await run(["auth", "status"])).user.name, env.MOCK_USER);
+  assert.deepEqual(JSON.parse(await readFile(keys)), { [aimKey(ref)]: token, ...other });
   env.MOCK_EXPIRED = "1";
   const error = await run(["source", "create", "示例资料"], "AUTH_EXPIRED");
   assert.equal(error.status, 401);
   assert.match(error.hint, /aimkb auth login/);
   assert.deepEqual(await requests(), ["GET /", "GET /api/v1/auth/status", "GET /api/v1/auth/me"]);
+});
+
+test("profile migration preserves the old login on failure and logout cannot revive it", async t => {
+  const { env, run } = await fixture(t);
+  const { credentialRef: ref } = await run(["profile", "add", "work", env.MOCK_ORIGIN]);
+  const keys = join(env.HOME, "keys.json");
+  const token = `fake-personal-${new URL(env.MOCK_ORIGIN).port}-${env.MOCK_USER}`;
+  const status = ["--profile", "work", "auth", "status"];
+  const old = { [legacyKey(ref)]: token };
+  await writeFile(keys, JSON.stringify(old));
+  for (const failure of ["throw", "discard"]) {
+    env.MOCK_KEYCHAIN_WRITE_FAILURE = failure;
+    await run(status, "CONFIG_CONFLICT");
+    assert.deepEqual(JSON.parse(await readFile(keys)), old);
+  }
+  delete env.MOCK_KEYCHAIN_WRITE_FAILURE;
+  assert.equal((await run(status)).authenticated, true);
+  assert.deepEqual(JSON.parse(await readFile(keys)), { [aimKey(ref)]: token });
+  // If an older CLI left a different login, the new one is authoritative.
+  await writeFile(keys, JSON.stringify({ [aimKey(ref)]: token, [legacyKey(ref)]: "stale" }));
+  assert.equal((await run(status)).authenticated, true);
+  env.MOCK_KEYCHAIN_DELETE_FAILURE = "1";
+  await run(["auth", "logout"], "CONFIG_CONFLICT");
+  assert.equal(JSON.parse(await readFile(keys))[aimKey(ref)], token);
+  delete env.MOCK_KEYCHAIN_DELETE_FAILURE;
+  assert.equal((await run(["auth", "logout"])).authenticated, false);
+  assert.deepEqual(JSON.parse(await readFile(keys)), {});
+  assert.equal((await run(status)).authenticated, false);
+});
+
+test("device migration checks the endpoint and preserves the complete session separately", async t => {
+  const { env, run } = await fixture(t);
+  const { credentialRef: ref } = await run(["profile", "add", "desk", env.MOCK_ORIGIN, "--auth-mode", "device"]);
+  const keys = join(env.HOME, "keys.json");
+  const device = ref + "/device";
+  const session = { endpoint: "https://other.invalid/client/v1/api", pendingDevice: {
+    deviceCode: "synthetic", codeVerifier: "synthetic", userCode: "example",
+    verificationUri: env.MOCK_ORIGIN, expiresAt: "2099-01-01T00:00:00Z", interval: 5,
+  } };
+  const seed = () => writeFile(keys, JSON.stringify({
+    [legacyKey(device)]: JSON.stringify(session), [legacyKey(ref)]: "separate",
+  }));
+  await seed();
+  await run(["auth", "status"], "CONFIG_CONFLICT");
+  assert.equal(JSON.parse(await readFile(keys))[legacyKey(device)], JSON.stringify(session));
+  session.endpoint = env.MOCK_ORIGIN + "/client/v1/api";
+  await seed();
+  assert.equal((await run(["auth", "status"])).authenticated, false);
+  assert.deepEqual(JSON.parse(await readFile(keys)), {
+    [aimKey(device)]: JSON.stringify(session), [legacyKey(ref)]: "separate",
+  });
+  await run(["auth", "logout"]);
+  assert.deepEqual(JSON.parse(await readFile(keys)), { [legacyKey(ref)]: "separate" });
 });

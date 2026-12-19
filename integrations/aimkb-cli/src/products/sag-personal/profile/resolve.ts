@@ -100,6 +100,10 @@ export function profileOrThrow(config: CliConfig, name: string): Profile {
       hint: "Run `aimkb profile list` to view configured profiles.",
     });
   }
+  if (profile.credentialStore !== "file" && !isProfileCredentialRef(name, profile.credentialRef))
+    throw new CliError("CONFIG_CONFLICT", "Saved credential does not belong to the selected profile", {
+      exitCode: exitCodes.configConflict,
+    });
   return profile;
 }
 

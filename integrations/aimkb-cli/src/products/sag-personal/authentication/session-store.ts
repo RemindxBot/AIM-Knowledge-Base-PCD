@@ -1,5 +1,4 @@
 import os from "node:os";
-import { PERSONAL_SERVICE_NAME } from "./credentials.js";
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -91,7 +90,7 @@ foreach($r in $rules){
 
   try {
     await promisify(execFile)(
-      "powershell.exe",
+      path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
       [
         "-NoProfile",
         "-NonInteractive",
@@ -198,33 +197,36 @@ export class FileSessionStore implements PersonalSessionStore {
     });
   }
 }
+export function credentialLockPath(service: string, key: string) {
+  return path.join(os.userInfo().homedir, ".sag-cli-credential-locks",
+    createHash("sha256").update(service + "\0" + key).digest("hex") + ".session");
+}
+
+function parseSession(value: string) {
+  try {
+    return stateSchema.parse(JSON.parse(value));
+  } catch {
+    throw conflict();
+  }
+}
+
 export class CredentialSessionStore implements PersonalSessionStore {
   readonly #lockPath: string;
   constructor(
     readonly credentials: CredentialStore,
     readonly reference: string,
+    readonly endpoint: string,
   ) {
-    this.#lockPath = path.join(
-      os.userInfo().homedir,
-      ".sag-cli-credential-locks",
-      `${createHash("sha256")
-        .update(
-          `${credentials.serviceName ?? PERSONAL_SERVICE_NAME}\0${reference}/device`,
-        )
-        .digest("hex")}.session`,
-    );
+    this.#lockPath = credentialLockPath(credentials.serviceName ?? credentials.kind, reference + "/device");
   }
   exclusive<T>(operation: () => Promise<T>): Promise<T> {
     return withPersonalLock(this.#lockPath, operation);
   }
   async read(): Promise<PersonalSessionState | null> {
-    const value = await this.credentials.get(`${this.reference}/device`);
-    if (!value) return null;
-    try {
-      return stateSchema.parse(JSON.parse(value));
-    } catch {
-      throw conflict();
-    }
+    const value = await this.credentials.get(`${this.reference}/device`, previous => {
+      if (parseSession(previous).endpoint !== this.endpoint) throw conflict();
+    });
+    return value == null ? null : parseSession(value);
   }
   async save(state: PersonalSessionState): Promise<void> {
     assertProgress(await this.read(), state);

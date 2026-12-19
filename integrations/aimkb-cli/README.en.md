@@ -4,7 +4,9 @@
 
 Codex and Claude Code can run `aimkb` in a terminal and read its JSON output. Build `@aim-lab/aimkb-cli` from this repository and check that `aimkb --json version` returns `aimkb` in `data.name`.
 
-When upgrading, replace `sag` with `aimkb` in scripts. Subcommands and arguments stay the same. The CLI keeps the existing config directory, `SAG_CLI_CONFIG`, keychain entries and operation journals.
+When upgrading, replace `sag` with `aimkb` in scripts. Subcommands and arguments stay the same. The CLI keeps the existing config directory, `SAG_CLI_CONFIG`, profiles and operation journals.
+
+The system keychain service is now `@aim-lab/aimkb-cli`. On first use of a connection or profile, the CLI prefers an existing entry there. If it is missing, the CLI migrates the matching login from `@zleap-ai/sag-cli` and verifies the new entry before removing the old one. Running `auth logout` clears the selected login under both service names and leaves other profiles alone. Explicit session files and `SAG_TOKEN` bypass migration.
 
 Update the skill and any scripts that check `schema`. The value is now `aimkb.cli.v1` for `--json` and `aimkb.skill.ndjson.v1` for each `--output ndjson` record. Other fields and exit codes are unchanged.
 

@@ -4,7 +4,9 @@
 
 Codex 和 Claude Code 可在终端调用 `aimkb` 并读取 JSON 结果。使用本仓库构建的 `@aim-lab/aimkb-cli`，通过 `aimkb --json version` 核对 `data.name` 为 `aimkb`。
 
-从旧版升级时，把脚本里的命令名从 `sag` 换成 `aimkb`，子命令和参数不变。现有配置目录、`SAG_CLI_CONFIG`、系统钥匙串和操作记录继续生效。
+从旧版升级时，把脚本里的命令名从 `sag` 换成 `aimkb`，子命令和参数不变。现有配置目录、`SAG_CLI_CONFIG`、命名配置（profile）和操作记录继续生效。
+
+CLI 在系统钥匙串中使用 `@aim-lab/aimkb-cli`。首次访问某个服务或 profile 时，若新条目为空，CLI 会迁移 `@zleap-ai/sag-cli` 下对应的登录，写入并回读确认后才删除旧条目。两边都有登录时优先用新条目。执行 `auth logout` 会清除当前连接在两个服务名下的对应登录，其他 profile 不受影响。显式指定的会话文件和 `SAG_TOKEN` 不参与迁移。
 
 请同步更新 Skill 和校验 `schema` 的脚本。`--json` 现在返回 `aimkb.cli.v1`，`--output ndjson` 的每条记录使用 `aimkb.skill.ndjson.v1`。其余字段和退出码不变。
 

@@ -1,6 +1,10 @@
 // Test preloader. The CLI child runs in a private temporary working directory.
 import fs from "node:fs";
+import os from "node:os";
 import { register } from "node:module";
+
+// Keep the keychain mutex inside the same disposable account as the entries.
+os.userInfo = () => ({ homedir: process.cwd(), username: "mock-agent" });
 
 export class Entry {
   constructor(service, key) { this.key = JSON.stringify([service, key]); }
@@ -8,11 +12,15 @@ export class Entry {
   getPassword() { return this.read()[this.key] ?? null; }
   setPassword(value) {
     if (value.includes("sag_local_")) process.exit(91);
+    if (process.env.MOCK_KEYCHAIN_WRITE_FAILURE === "throw") throw new Error("fake-personal-secret");
+    if (process.env.MOCK_KEYCHAIN_WRITE_FAILURE === "discard") return;
     fs.writeFileSync("keys.json", JSON.stringify({ ...this.read(), [this.key]: value }), { mode: 0o600 });
   }
   deletePassword() {
     const entries = this.read();
-    const removed = delete entries[this.key];
+    if (process.env.MOCK_KEYCHAIN_DELETE_FAILURE) return false;
+    const removed = Object.hasOwn(entries, this.key);
+    delete entries[this.key];
     fs.writeFileSync("keys.json", JSON.stringify(entries));
     return removed;
   }

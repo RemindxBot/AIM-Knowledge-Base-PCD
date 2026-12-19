@@ -94,7 +94,7 @@ export async function createRuntimeContext<TClient>(input: {
     const store =
       profile?.credentialStore === "file"
         ? new FileSessionStore(profile.sessionFile!)
-        : new CredentialSessionStore(input.credentialStore, credentialRef);
+        : new CredentialSessionStore(input.credentialStore, credentialRef, connection.url + apiBasePath);
     const verificationUri = input.verificationUri ?? profile?.webUrl;
     session = new PersonalSessionClient({
       ...clientOptions,
@@ -105,7 +105,7 @@ export async function createRuntimeContext<TClient>(input: {
   } else if (!input.purpose || input.purpose === "doctor") {
     // Login and status validate the credential they actually use. Logout must
     // still be able to remove a bad credential without sending it anywhere.
-    token ??= (await input.credentialStore.get(credentialRef)) ?? undefined;
+    token ??= (await input.credentialStore.get(credentialRef, personalToken)) ?? undefined;
     if (token) clientOptions.token = personalToken(token);
   }
   if (connection.detectedMode && !input.purpose && !token) {

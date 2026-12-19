@@ -15,7 +15,7 @@ function preload(keyring, token, extra = "") {
     "{shortCircuit:true,url:" + JSON.stringify(moduleUrl(keyring)) + "}:n(s,c)}");
   const setup = "import {register} from 'node:module';register(" + JSON.stringify(loader) + ");" +
     (token ? "process.env.SAG_TOKEN=" + JSON.stringify(token) + ";" : "delete process.env.SAG_TOKEN;") +
-    "process.env.SAG_DEBUG='1';" + extra;
+    "import os from 'node:os';os.userInfo=()=>({homedir:process.cwd()});process.env.SAG_DEBUG='1';" + extra;
   return ["--import", moduleUrl(setup)];
 }
 
