@@ -36,5 +36,6 @@ description: Use the aimkb command to search authorized knowledge bases, verify 
 
 - 图片可先给出处。只有用户授权保存时才使用 `aimkb --json read-image --url URL --dest NEW_FILE`。核对来源库和同源地址，原样保留编码及 `publication`。使用已有目录中的新文件，避免覆盖。下载成功不等于看过原图。
 - 只读问答无需写入。建库、上传、文本入库、重处理分别使用 `source create`、`document upload`、`document ingest`、`document reprocess`。每项先核实明确授权、对象和影响。文档写入显式指定唯一的 `--source`。遇到重启确认交由用户在 AIM 知识库界面处理。
+- 用 `document status D1 --source A` 区分正文发布和任务状态。即使图片索引失败，`searchable=true` 的正文仍可检索。说明图片可能缺失，不把已有发布当作本次处理成功。本机重试失败文档时，CLI 对 `image_indexing` 只重试图片，其他失败任务请求从断点恢复。
 - 删除前列明库名和 ID、文件名和文档 ID。说明删除可能中断处理，并从当前版本永久移除文件及派生知识。已保存的快照可能仍保留副本。没有针对该文档的明确确认时，不调用 `document delete`。仅对已确认的单次删除使用 `--yes`。
 - 接收回执后记录 `operationKey` 和 `jobId`。用 `operation get`、`job get`、`document status` 或原库列表复核结果。受理不代表成功。超时或结果未知时只查原操作，不重发写请求或换键重试。

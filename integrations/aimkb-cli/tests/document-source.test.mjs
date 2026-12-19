@@ -50,6 +50,7 @@ async function setup(t, options = {}) {
   const { run, requests } = await mockSag(t, ({ path, method }, authenticated) => {
     if (!authenticated || method !== "GET") return { status: 401 };
     if (path === prefix + sources) return state.sources;
+    if (path === prefix + sources + "/B") return { body: B };
     if (path === prefix + dsh) return state.connector;
     if (path.endsWith("/documents")) return state.documents;
     if (path.includes("/documents/")) return state.detail;
@@ -126,6 +127,27 @@ test("status without a document reuses the SDK summary and does not invent a sta
   assert.equal((await check(["document", "status"], documentPaths)).searchable, false);
   state.documents.body = [ready];
   assert.equal((await check(["document", "status"], documentPaths)).searchable, true);
+});
+
+test("status keeps published text searchable during image failure without counting the job as ready", async t => {
+  const { state, check } = await setup(t);
+  const published = { ...failed, has_publication: true, processing_stage: "image_indexing",
+    processed_images: 1, total_images: 2, failed_images: 1, reused_images: 0 };
+  state.sources.body = [B];
+  state.detail.body = published;
+  state.documents.body = [published, { ...ready, has_publication: undefined }];
+  const status = ["document", "status", "--source", "B"];
+  assert.deepEqual(await check([...status, "D1"], [docs("B") + "/D1"]),
+    { mode: "document", document: published, searchable: true });
+  assert.equal((await check(status, [docs("B")])).searchable, true);
+  const single = await check(["source", "status", "B"], [sources + "/B", docs("B")]);
+  assert.equal(single.documents.searchable, true);
+  const all = await check(["source", "status"], [sources, docs("B")]);
+  assert.equal(all.searchableSources, 1);
+  assert.equal(all.documents.failed, 1);
+  assert.equal(all.documents.ready, 1);
+  state.documents.body = [published, { ...ready, has_publication: false }];
+  assert.equal((await check(status, [docs("B")])).searchable, false);
 });
 
 test("only without a default, use the one remaining readable library, including paused or error", async t => {

@@ -115,7 +115,9 @@ async function responseError(response: Response, route: Route) {
   if (status === 409 && route.method === "POST" && route.path.endsWith("/reprocess")) {
     const data = await response.json().catch(() => null);
     if (data?.error?.code === restartCode)
-      return new SagSdkError("DOCUMENT_NOT_READY", "Restart confirmation required", { status, problemCode: restartCode });
+      return new SagSdkError("DOCUMENT_NOT_READY", "Document restart required", {
+        status, problemCode: restartCode, details: { inputUnavailable: data.error.restart_reason === "resume_input_unavailable" },
+      });
   }
   if (status === 401) {
     const data = await response.json().catch(() => null);
@@ -300,7 +302,10 @@ export function createLocalWriteChannel(
       const checkNew = request.operation === "sources.create"
         ? () => checkSourceName(options, request.name, command, signal)
         : request.operation === "documents.reprocess"
-          ? () => checkReprocess(options, request, signal)
+          ? async () => {
+              const retry = await checkReprocess(options, request, signal);
+              if (retry) route.body = JSON.stringify(retry);
+            }
           : request.operation === "documents.delete" && approveDelete ? async () => {
               names = await approveDocumentDelete(new SagClient(options), request, approveDelete, signal);
             } : undefined;

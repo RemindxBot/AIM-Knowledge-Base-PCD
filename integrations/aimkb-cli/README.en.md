@@ -8,7 +8,7 @@ When upgrading, replace `sag` with `aimkb` in scripts. Subcommands and arguments
 
 The system keychain service is now `@aim-lab/aimkb-cli`. On first use of a connection or profile, the CLI prefers an existing entry there. If it is missing, the CLI migrates the matching login from `@zleap-ai/sag-cli` and verifies the new entry before removing the old one. Running `auth logout` clears the selected login under both service names and leaves other profiles alone. Explicit session files and `SAG_TOKEN` bypass migration.
 
-Update the skill and any scripts that check `schema`. The value is now `aimkb.cli.v1` for `--json` and `aimkb.skill.ndjson.v1` for each `--output ndjson` record. Other fields and exit codes are unchanged.
+Update the skill and any scripts that check `schema`. The value is now `aimkb.cli.v1` for `--json` and `aimkb.skill.ndjson.v1` for each `--output ndjson` record.
 
 ## Run from source
 
@@ -32,6 +32,8 @@ node ./dist/cli.js --json read-chunk --evidence-ref REF
 ```
 
 Use the verified source ID for `A` and the returned `evidence_ref` for `REF`. Read `data` only when the exit code is zero, `schema` is `aimkb.cli.v1` and `ok` is true.
+
+Use `aimkb --json document status D1 --source A` to check one document. Published text can remain `searchable` when image indexing fails. A source is marked searchable when it has at least one document and all its documents are searchable. For a failed document, an authorized local `document reprocess` retries only the images if indexing failed or resumes other work from its checkpoint. Confirm a fresh parse of a failed document in the AIM-KB UI.
 
 ## Use with an agent
 

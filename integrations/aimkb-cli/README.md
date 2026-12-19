@@ -8,7 +8,7 @@ Codex 和 Claude Code 可在终端调用 `aimkb` 并读取 JSON 结果。使用�
 
 CLI 在系统钥匙串中使用 `@aim-lab/aimkb-cli`。首次访问某个服务或 profile 时，若新条目为空，CLI 会迁移 `@zleap-ai/sag-cli` 下对应的登录，写入并回读确认后才删除旧条目。两边都有登录时优先用新条目。执行 `auth logout` 会清除当前连接在两个服务名下的对应登录，其他 profile 不受影响。显式指定的会话文件和 `SAG_TOKEN` 不参与迁移。
 
-请同步更新 Skill 和校验 `schema` 的脚本。`--json` 现在返回 `aimkb.cli.v1`，`--output ndjson` 的每条记录使用 `aimkb.skill.ndjson.v1`。其余字段和退出码不变。
+请同步更新 Skill 和校验 `schema` 的脚本。`--json` 现在返回 `aimkb.cli.v1`，`--output ndjson` 的每条记录使用 `aimkb.skill.ndjson.v1`。
 
 ## 从源码运行
 
@@ -32,6 +32,8 @@ node ./dist/cli.js --json read-chunk --evidence-ref REF
 ```
 
 将 `A` 替换为已核对的库 ID，将 `REF` 替换为同次检索返回的 `evidence_ref`。业务命令返回退出码 0、`schema="aimkb.cli.v1"` 且 `ok=true` 时读取 `data`。
+
+用 `aimkb --json document status D1 --source A` 检查单份文档。`searchable` 表示已有可检索的正文，图片索引失败时仍可能为 `true`。库级汇总要求库非空且所有文档均可检索。经授权执行本机 `document reprocess` 时，CLI 对图片索引失败的文档只重试图片，其他失败任务请求从断点恢复。需要从原文件重新解析失败文档时，请在 AIM 知识库界面确认。
 
 ## 让 Agent 调用
 

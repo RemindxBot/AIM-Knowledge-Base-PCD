@@ -204,6 +204,11 @@ function renderTask(value: Record<string, unknown>): string {
     lines.push("Job " + jobId + " · " + value.type + " · " + value.status + " at submission");
   } else if (jobId) lines.push("Job " + jobId + " · status not checked");
   if (doc) lines.push("Document status  " + doc.status + " · " + doc.progress + "%");
+  if (typeof doc?.processed_images === "number" && typeof doc.total_images === "number") {
+    const reused = typeof doc.reused_images === "number" ? " · reused " + doc.reused_images : "";
+    const failed = typeof doc.failed_images === "number" ? " · failed " + doc.failed_images : "";
+    lines.push("Images  " + doc.processed_images + "/" + doc.total_images + reused + failed);
+  }
   if (job || doc) {
     if ((job ?? doc)?.status === "paused") lines.push("Paused. Waiting stopped.");
     else if (value.jobFinished === true) lines.push("Job finished.");

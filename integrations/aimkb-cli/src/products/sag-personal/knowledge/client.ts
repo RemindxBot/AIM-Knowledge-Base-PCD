@@ -1,6 +1,7 @@
 import { SagSdkError } from "@zleap-ai/sag-sdk";
 import {
   SagClient as SdkSagClient,
+  summarizeDocuments,
   type SagClientOptions,
   type SagDocument,
   type SagEntityContext,
@@ -26,12 +27,29 @@ import {
 
 import { CliError, exitCodes, type CliErrorCode } from "../../../shared/cli/errors.js";
 import { isRecord } from "../../../shared/output/human.js";
+import { isAvailableSource } from "./source.js";
 
 export type { SagClientOptions, SearchInput };
 
 type SectionId = "source_id" | "chunk_id";
 type Section = SagSearchResponse["sections"][number];
 type SearchSection = Omit<Section, SectionId> & Partial<Pick<Section, SectionId>>;
+
+// SDK 0.3.0 infers publication from processing status. The API can publish
+// text before image indexing or retain a publication during a replacement.
+function searchable(doc: SagDocument) {
+  if (doc.status === "deleting" || doc.status === "delete_failed") return false;
+  return doc.has_publication === undefined ? doc.status === "ready" : doc.has_publication === true;
+}
+
+function allPublished(docs: SagDocument[]) {
+  return docs.length > 0 && docs.every(searchable);
+}
+
+function sourceDocumentCounts(docs: SagDocument[]) {
+  const { total, statuses: { ready, pending, loading, extracting, paused, failed } } = summarizeDocuments(docs);
+  return { total, ready, pending, loading, extracting, paused, failed };
+}
 
 /** CLI compatibility adapter for the independently published SDK. */
 export class SagClient {
@@ -133,11 +151,29 @@ export class SagClient {
     return this.#call(() => this.#sdk.getEntityContext(sourceId, name));
   }
 
-  documentStatus(sourceId: string, documentId?: string): Promise<DocumentStatus> {
-    return this.#call(() => this.#sdk.documentStatus(sourceId, documentId));
+  async documentStatus(sourceId: string, documentId?: string): Promise<DocumentStatus> {
+    if (documentId !== undefined) {
+      const document = await this.getDocument(sourceId, documentId);
+      return { mode: "document", document, searchable: searchable(document) };
+    }
+    const docs = await this.listDocuments(sourceId);
+    return { mode: "source", sourceId: sourceId.trim(), ...summarizeDocuments(docs), searchable: allPublished(docs) };
   }
-  sourceStatus(sourceId?: string): Promise<SourceStatus> {
-    return this.#call(() => this.#sdk.sourceStatus(sourceId));
+  async sourceStatus(sourceId?: string): Promise<SourceStatus> {
+    if (sourceId !== undefined) {
+      const [source, docs] = await Promise.all([this.getSource(sourceId), this.listDocuments(sourceId)]);
+      return { source, documents: {
+        ...sourceDocumentCounts(docs), searchable: isAvailableSource(source) && allPublished(docs),
+      } };
+    }
+    const sources = await this.listSources();
+    const statuses: Extract<SourceStatus, { total: number }>["statuses"] = { active: 0, paused: 0, error: 0 };
+    for (const { status } of sources) statuses[status] = (statuses[status] ?? 0) + 1;
+    const groups = await Promise.all(sources.map(source => this.listDocuments(source.id)));
+    return {
+      total: sources.length, statuses, documents: sourceDocumentCounts(groups.flat()),
+      searchableSources: groups.filter((docs, i) => isAvailableSource(sources[i]!) && allPublished(docs)).length,
+    };
   }
 
   clientInfo() {

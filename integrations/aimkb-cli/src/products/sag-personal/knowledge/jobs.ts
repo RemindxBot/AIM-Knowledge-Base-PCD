@@ -7,7 +7,7 @@ import { MAX_TIMEOUT_MS } from "../profile/schema.js";
 import { toPersonalCliError } from "./client.js";
 import { isApiId, isLoopback } from "./local-api.js";
 import { ingestFailure } from "./ingest.js";
-import { readProcessDocument, reprocessFailure, restartHint } from "./reprocess.js";
+import { imageProgress, readProcessDocument, reprocessFailure, restartHint } from "./reprocess.js";
 
 type Target = {
   jobId?: string;
@@ -232,7 +232,9 @@ export async function waitForSubmission(
   // a title-derived filename or a worker's diagnostic on the local ingest path.
   if (ingest && observed.document) {
     const { id, source_id, status, progress, has_publication } = observed.document;
-    return { ...receipt, ...observed, document: { id, source_id, status, progress, has_publication } };
+    return { ...receipt, ...observed, document: {
+      id, source_id, status, progress, has_publication, ...imageProgress.parse(observed.document),
+    } };
   }
   if (ingest && observed.job?.error) {
     return { ...receipt, ...observed, job: { ...observed.job, error: "[withheld]" } };

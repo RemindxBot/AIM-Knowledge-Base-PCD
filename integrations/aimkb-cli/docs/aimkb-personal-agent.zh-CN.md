@@ -37,6 +37,12 @@ aimkb --json read-chunk --evidence-ref REF
 | 重新处理 | `aimkb --json document reprocess D1 --source A --wait --timeout 30000`。遇到重启确认交给用户处理 |
 | 删除 | 先列明库名和 ID、文件名和文档 ID。删除会移除当前版本中的文档和派生知识，可能中断处理，已有快照可能保留副本。仅在明确批准该文档后使用 `aimkb --json document delete D1 --source A --yes` |
 
-记录回执中的 `operationKey` 和 `jobId`。超时或结果未知时，用 `operation get KEY`、`job get JOB` 和 `document status D1 --source A` 查原操作。不要重发写请求或换键重试。任务受理后核对最终状态及发布结果。删除需核实 `deletionVerified=true`，或确认清理任务成功且目标从原库消失。单次 404 不能证明删除完成。
+本机文档处于 `failed` 时，`document reprocess` 根据 `processing_stage` 选择恢复方式。`image_indexing` 只重试图片索引，其他失败任务请求从断点恢复。若提示 `resume_input_unavailable`，先恢复原文件和引用的资源。需要重新解析失败文档时，请用户在 AIM 知识库界面确认。
+
+记录回执中的 `operationKey` 和 `jobId`。超时或结果未知时，用 `operation get KEY`、`job get JOB` 和 `document status D1 --source A` 查原操作。不要重发写请求或换键重试。已确认上一次重处理任务失败且用户授权再次尝试时，才用新的 `--operation-key` 提交。同一键只返回已有回执或继续等待。
+
+任务受理后核对最终状态及发布结果。已有正文可检索时 `searchable` 可以为 `true`，本次处理仍可能失败。查看文档的 `processed_images`、`total_images`、`reused_images` 和 `failed_images` 核对图片索引进度。
+
+删除需核实 `deletionVerified=true`，或确认清理任务成功且目标从原库消失。单次 404 不能证明删除完成。
 
 设备授权写入返回 `SERVICE_NOT_READY` 且 `outcome=unknown` 时，保留原键继续回查。旧版记录只保存请求摘要，如果当时传入的库或文档 ID 带首尾空格，去掉空格后重新提交可能被识别为另一笔操作。

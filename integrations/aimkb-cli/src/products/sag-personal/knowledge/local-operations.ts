@@ -8,7 +8,7 @@ import { withFileLock } from "../authentication/session-store.js";
 import { operationDigest, operationKeySchema, rejectedSubmission, saveJournal } from "./operation-store.js";
 import type { LocalWriteRequest } from "./local-write.js";
 import type { LocalUpload } from "./local-upload.js";
-import { processReceipt, restartCode, restartHint, restartRequired } from "./reprocess.js";
+import { processReceipt, restartCode, restartInfo, restartRequired } from "./reprocess.js";
 import { deleteReceipt } from "./delete.js";
 
 // Only request fingerprints and resource locators belong in this file. Never
@@ -26,7 +26,10 @@ const result = z.union([
   z.strictObject({ outcome: z.literal("failed"), httpStatus: rejectedSubmission, expired: z.literal(true).optional() }),
   // Only this explicit restart challenge establishes that no replacement was
   // accepted. Other 409 responses still have an unknown outcome.
-  z.strictObject({ outcome: z.literal("failed"), httpStatus: z.literal(409), problemCode: z.literal(restartCode) }),
+  z.strictObject({
+    outcome: z.literal("failed"), httpStatus: z.literal(409), problemCode: z.literal(restartCode),
+    inputUnavailable: z.literal(true).optional(),
+  }),
   z.strictObject({
     outcome: z.literal("confirmed"), httpStatus: z.union([z.literal(200), z.literal(201), z.literal(202)]),
     receipt: z.union([receipt, processReceipt.strict(), deleteReceipt.strict()]),
@@ -98,7 +101,7 @@ function describe(command: string, entry: Entry) {
   const sourceId = create ? saved?.id : entry.sourceId;
   const documentId = job ? entry.documentId : create ? undefined : saved?.id;
   const jobId = job ? saved?.id : saved && "job_id" in saved ? saved.job_id : undefined;
-  const restart = "problemCode" in result && result.problemCode === restartCode;
+  const restart = "problemCode" in result ? restartInfo(result.inputUnavailable) : undefined;
   const cli = command + " ";
   const target = !sourceId ? "source list"
     : create ? "source get " + sourceId
@@ -110,11 +113,11 @@ function describe(command: string, entry: Entry) {
     operationKey: key, operation, outcome: result.outcome,
     ...(saved && !create ? { accepted: true, jobFinished: null, knowledgeAvailable: null } : {}),
     ...(result.outcome === "unknown" ? {} : { httpStatus: result.httpStatus }),
-    ...(restart ? { problemCode: restartCode, restartRequired: true, accepted: false, stage: "restart_confirmation" } : {}),
+    ...restart,
     ...saved, ...(sourceId ? { sourceId } : {}), ...(documentId ? { documentId } : {}),
     ...(jobId ? { jobId, jobCheck: "GET /api/v1/jobs/" + jobId } : {}),
     checks,
-    hint: restart ? restartHint : result.outcome === "unknown"
+    hint: restart ? restart.hint : result.outcome === "unknown"
       ? "Outcome unknown. Do not resubmit. No server operation lookup is available. Inspect the target with " + checks[1]
       : result.outcome === "failed" ? "The service rejected this submission. The same key will not resubmit it."
       : "Submission confirmed. Check any background processing separately.",
@@ -244,7 +247,10 @@ export async function submitLocal(
     error = cause instanceof CliError ? cause : undefined;
     if (request.operation === "documents.reprocess" && error?.metadata.status === 409
       && error.metadata.problemCode === restartCode) {
-      next = { outcome: "failed", httpStatus: 409, problemCode: restartCode };
+      next = {
+        outcome: "failed", httpStatus: 409, problemCode: restartCode,
+        ...(error.metadata.details?.inputUnavailable === true ? { inputUnavailable: true } : {}),
+      };
     } else {
       const refused = rejectedSubmission.safeParse(error?.metadata.status);
       if (!refused.success) throw failure(command, entry, error);

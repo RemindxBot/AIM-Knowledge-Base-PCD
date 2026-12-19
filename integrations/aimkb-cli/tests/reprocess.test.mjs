@@ -141,9 +141,10 @@ for (const reason of ["confirmation_expired", "confirmation_target_changed", "re
       const error = json(await submit("--wait", "--yes"), 31, "DOCUMENT_NOT_READY");
       assert.equal(error.problemCode, "document_restart_required");
       assert.equal(error.details.outcome, "failed");
-      assert.equal(error.details.stage, "restart_confirmation");
+      assert.equal(error.details.stage, reason === "resume_input_unavailable" ? reason : "restart_confirmation");
       assert.equal(error.details.accepted, false);
       assert.match(error.hint, /AIM-KB UI/);
+      if (reason === "resume_input_unavailable") assert.match(error.hint, /restore the original file/i);
     }
     assert.equal((await inspect()).restartRequired, true);
     const fresh = json(await run(...base, "--operation-key", key + "-new", "--json"), 31, "DOCUMENT_NOT_READY");
@@ -188,7 +189,8 @@ test("paused task awaiting confirmation stops tracking without accepting the pre
 
 test("failed processing keeps acceptance, the verified error stage and a single submission", async t => {
   const { submit, writes, inspect } = await setup(t, req => {
-    if (req.path === target) return { body: { ...doc, status: "failed", error_stage: "extract", error_layer: "engine", error: issued } };
+    if (req.path === target) return { body: { ...doc, status: "failed", error_stage: "extract", error_layer: "engine",
+      error: issued, processed_images: issued, total_images: -1 } };
     if (req.path === lookup) return { body: { ...job, status: "failed", error: issued } };
   });
   const error = json(await submit("--wait"), 31, "PROCESSING_FAILED");
@@ -198,9 +200,36 @@ test("failed processing keeps acceptance, the verified error stage and a single 
   assert.equal(error.details.document.error_stage, "extract");
   assert.match(error.message, /extract/);
   assert.equal(error.details.document.error_layer, "engine");
+  assert.equal(error.details.document.processed_images, undefined);
+  assert.equal(error.details.document.total_images, undefined);
   assert.equal(error.details.knowledgeAvailable, null);
   assert.equal((await inspect()).outcome, "confirmed");
-  assert.equal(writes().length, 1);
+  assert.deepEqual(writes(), [{ method: "POST", path: route, body: { retry_from_checkpoint: true } }]);
+});
+
+test("image-only recovery preserves counts and replay never starts a fresh parse", async t => {
+  const counts = { processed_images: 2, total_images: 2, reused_images: 1, failed_images: 0 };
+  const { submit, run, writes } = await setup(t, req => {
+    if (req.path === target) return { body: writes().length ? { ...doc, ...counts } :
+      { ...doc, status: "failed", processing_stage: "image_indexing", processed_images: 1, failed_images: 1 } };
+  });
+  const result = json(await submit("--wait"));
+  for (const [field, value] of Object.entries(counts)) assert.equal(result.document[field], value);
+  const replay = await run(...base, "--operation-key", key, "--wait");
+  assert.equal(replay.code, 0);
+  assert.match(replay.stdout, /Images\s+2\/2.*reused 1.*failed 0/);
+  assert.deepEqual(writes(), [{ method: "POST", path: route, body: { retry_images_only: true } }]);
+});
+
+test("a stale image retry rejected by the server cannot fall back to an unguarded POST", async t => {
+  const { submit, run, writes } = await setup(t, req => {
+    if (req.path === target) return { body: { ...doc, status: "failed", processing_stage: "image_indexing" } };
+    if (req.path === route) return { status: 409, body: { error: { code: "conflict", message: issued } } };
+  });
+  json(await submit(), 31, "DOCUMENT_NOT_READY");
+  json(await submit(), 11, "SERVICE_NOT_READY");
+  json(await run(...base, "--operation-key", key + "-other", "--json"), 11, "SERVICE_NOT_READY");
+  assert.deepEqual(writes(), [{ method: "POST", path: route, body: { retry_images_only: true } }]);
 });
 
 for (const [name, response, exit, code] of [

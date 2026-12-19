@@ -10,7 +10,9 @@ from pathlib import Path
 import uvicorn
 
 from sag_api.core.config import settings
-from sag_api.core.db import engine
+from sag_api.core.db import SessionLocal, engine
+from sag_api.db.models import Document
+from sag_api.enums import DocumentStatus
 from sag_api.main import create_app
 
 CLI = Path(__file__).resolve().parents[3] / "integrations" / "aimkb-cli"
@@ -79,6 +81,21 @@ async def test_personal_cli_contract(tmp_path, monkeypatch):
                 assert (await run(*search))["sections"] == []
                 error = await run(*search, "another", code=2)
                 assert (error["code"], error["problemCode"]) == ("INVALID_ARGUMENT", "too_many_search_sources")
+
+                # Publication survives a failed image stage. Exercise the real
+                # DocumentOut response without invoking a parser or model.
+                async with SessionLocal() as session:
+                    doc = Document(
+                        source_id=source, filename="sample.md", storage_path=str(tmp_path / "sample.md"),
+                        status=DocumentStatus.FAILED, processing_stage="image_indexing", sag_source_id="published",
+                    )
+                    session.add(doc)
+                    await session.commit()
+                    document_id = doc.id
+                result = await run("document", "status", document_id, "--source", source)
+                assert result["searchable"] and result["document"]["status"] == "failed"
+                summary = await run("source", "status", source)
+                assert summary["documents"]["searchable"] and summary["documents"]["failed"] == 1
             finally:
                 server.should_exit = True
                 await task
