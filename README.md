@@ -194,7 +194,7 @@ Switch a source from list view to graph view to inspect the events, entities, an
 
 ### Query personal knowledge with Codex or Claude Code
 
-Follow the [personal CLI guide](docs/sag-cli.en.md) to build and sign in. Ask your agent to read the [sag-cli skill](skills/sag-cli/SKILL.md) and run the local CLI to search the selected source and check the original text.
+Follow the [personal CLI guide](docs/aimkb-cli.en.md) to build and sign in. Ask your agent to read the [aimkb-cli skill](skills/aimkb-cli/SKILL.md) and run the local CLI to search the selected source and check the original text.
 
 ### MCP guide
 
@@ -301,7 +301,7 @@ apps/
     │   └── tools/          Built-in and remote MCP Agent tools
     └── sag_agent/          Framework-independent Agent runtime core
 deploy/                     Deployment initialization assets
-integrations/               Personal SAG CLI, DeepSeek Harness KG plugin, embedded runtime, branding and preset
+integrations/               Personal AIM-KB CLI, DeepSeek Harness KG plugin, embedded runtime, branding and preset
 docs/assets/readme/         README screenshots and diagrams
 ```
 

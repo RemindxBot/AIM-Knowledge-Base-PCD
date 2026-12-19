@@ -194,7 +194,7 @@ Agent 会在本轮知识范围内检索、流式生成回答，并附上可点�
 
 ### 用 Codex 或 Claude Code 查询个人知识库
 
-按[个人版 CLI 指南](docs/sag-cli.md)构建并授权，随后让 Agent 读取 [sag-cli Skill](skills/sag-cli/SKILL.md)。它会直接运行本地命令，检索指定的库并核对原文。
+按[个人版 CLI 指南](docs/aimkb-cli.md)构建并授权，随后让 Agent 读取 [aimkb-cli Skill](skills/aimkb-cli/SKILL.md)。它会直接运行本地命令，检索指定的库并核对原文。
 
 ### MCP 指南
 
@@ -303,7 +303,7 @@ apps/
     │   └── tools/          内置工具与远端 MCP Agent 工具
     └── sag_agent/          与框架无关的 Agent Runtime Core
 deploy/                     部署初始化资源
-integrations/               个人版 SAG CLI、DeepSeek Harness 知识库插件、嵌入式运行时、品牌插件和预设
+integrations/               个人版 AIM-KB CLI、DeepSeek Harness 知识库插件、嵌入式运行时、品牌插件和预设
 docs/assets/readme/         README 配图与示意图
 ```
 
