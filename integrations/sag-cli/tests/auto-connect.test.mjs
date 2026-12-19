@@ -10,24 +10,6 @@ import { cli } from "./support/entry.mjs";
 const exec = promisify(execFile);
 const moduleUrl = code => "data:text/javascript," + encodeURIComponent(code);
 
-// Imported only by the isolated CLI child. Its keychain persists between
-// commands but cannot reach the machine's credential service.
-class Entry {
-  constructor(service, key) { this.key = JSON.stringify([service, key]); }
-  read() { return fs.existsSync("keys.json") ? JSON.parse(fs.readFileSync("keys.json", "utf8")) : {}; }
-  getPassword() { return this.read()[this.key] ?? null; }
-  setPassword(value) {
-    if (value.includes("sag_local_unused")) process.exit(91);
-    fs.writeFileSync("keys.json", JSON.stringify({ ...this.read(), [this.key]: value }));
-  }
-  deletePassword() {
-    const entries = this.read();
-    const removed = delete entries[this.key];
-    fs.writeFileSync("keys.json", JSON.stringify(entries));
-    return removed;
-  }
-}
-
 // No listener or live fetch. Reject any other endpoint, credential or route.
 async function fakeFetch(url, init = {}) {
   const { MOCK_ORIGIN, MOCK_USER, MOCK_OFFLINE } = process.env;
@@ -62,14 +44,12 @@ async function fakeFetch(url, init = {}) {
   process.exit(95);
 }
 
-const keyring = moduleUrl("import fs from 'node:fs'; export " + Entry.toString());
-const loader = moduleUrl("export async function resolve(s,c,n){return s==='@napi-rs/keyring'?" +
-  "{shortCircuit:true,url:" + JSON.stringify(keyring) + "}:n(s,c)}");
-const preload = moduleUrl("import {register,syncBuiltinESMExports} from 'node:module';" +
+const keyring = new URL("./support/file-keyring.mjs", import.meta.url).href;
+const preload = moduleUrl("import {syncBuiltinESMExports} from 'node:module';" +
   "import fs from 'node:fs';import os from 'node:os';import net from 'node:net';" +
   "os.homedir=()=>process.cwd();os.userInfo=()=>({homedir:process.cwd(),username:'mock-agent'});" +
   "net.Socket.prototype.connect=()=>process.exit(96);syncBuiltinESMExports();" +
-  "register(" + JSON.stringify(loader) + ");globalThis.fetch=" + fakeFetch.toString() + ";");
+  "globalThis.fetch=" + fakeFetch.toString() + ";");
 
 async function fixture(t) {
   const parent = resolve(tmpdir());
@@ -99,7 +79,7 @@ async function fixture(t) {
   const requests = async () => (await readFile(trace, "utf8")).split("\n").filter(Boolean);
   async function run(args, expectedError) {
     await writeFile(trace, "");
-    const result = await exec(process.execPath, ["--import", preload, cli, ...args,
+    const result = await exec(process.execPath, ["--import", keyring, "--import", preload, cli, ...args,
       ...(args.includes("--json") ? [] : ["--json"])], { cwd: home, env, windowsHide: true, timeout: 15000 })
       .catch(async error => {
         if (error.killed || !Number.isInteger(error.code) || error.code >= 90)

@@ -51,11 +51,13 @@ jobs:
       - name: Test personal CLI commands
         if: runner.os == 'Linux'
         run: npm test
-      - name: Check Windows discovery, sessions, file permissions and image paths
+      - name: Check Windows discovery, credentials, concurrent writes and file handling
         if: runner.os == 'Windows'
         run: >-
           node --test --test-concurrency=1 tests/discovery.test.mjs tests/auto-connect.test.mjs
-          tests/profile-isolation.test.mjs tests/device-operation-regression.test.mjs
+          tests/auth-credentials.test.mjs tests/profile-isolation.test.mjs
+          tests/local-operation-process.test.mjs tests/local-operations.test.mjs
+          tests/device-operation-regression.test.mjs
           tests/device-write-regression.test.mjs tests/read-image.test.mjs tests/cli.test.mjs
       - name: Install the archive and exercise the personal workflow
         run: npm run test:pack
