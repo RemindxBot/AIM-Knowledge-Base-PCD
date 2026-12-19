@@ -22,7 +22,7 @@ test("omitting --source uses the backend default without source_ids", async (t) 
   assert.equal(result.code, 0);
   const evidence_ref = "eyJ2IjoxLCJzb3VyY2VJZCI6IkEiLCJjaHVua0lkIjoib25lIn0";
   assert.deepEqual(JSON.parse(result.stdout), {
-    schema: "sag.cli.v1", ok: true, data: { ...hit, sections: [{ ...hit.sections[0], evidence_ref }] },
+    schema: "aimkb.cli.v1", ok: true, data: { ...hit, sections: [{ ...hit.sections[0], evidence_ref }] },
   });
 });
 
@@ -56,7 +56,7 @@ for (const [name, args] of [
     assert.deepEqual(requests, []);
     assert.equal(result.code, 2);
     const failure = JSON.parse(result.stdout);
-    assert.equal(failure.schema, "sag.cli.v1");
+    assert.equal(failure.schema, "aimkb.cli.v1");
     assert.equal(failure.ok, false);
     assert.equal(failure.error.code, "INVALID_ARGUMENT");
     assert.match(failure.error.message, /--source/);

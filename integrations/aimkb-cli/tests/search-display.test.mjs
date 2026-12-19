@@ -125,7 +125,7 @@ for (const [label, data] of [
     const text = await search(t, data, { flags: ["--json"] });
     const evidence_ref = "eyJ2IjoxLCJzb3VyY2VJZCI6IkEiLCJjaHVua0lkIjoiQzEifQ";
     const sections = data.sections.map((section) => ({ ...section, evidence_ref }));
-    assert.deepEqual(JSON.parse(text), { schema: "sag.cli.v1", ok: true, data: { ...data, sections } });
+    assert.deepEqual(JSON.parse(text), { schema: "aimkb.cli.v1", ok: true, data: { ...data, sections } });
   });
 }
 

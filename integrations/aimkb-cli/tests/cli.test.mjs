@@ -7,7 +7,7 @@ import { mockSag } from "./support/mock-sag.mjs";
 function ndjson({ code, stdout }, operation, exit = 0) {
   assert.equal(code, exit);
   const record = JSON.parse(stdout);
-  assert.equal(record.schema, "sag.skill.ndjson.v1");
+  assert.equal(record.schema, "aimkb.skill.ndjson.v1");
   assert.equal(record.operation, operation);
   assert.equal(record.event, exit ? "failed" : "completed");
   return exit ? record.error : record.data;
@@ -118,6 +118,6 @@ test("a static token uses the selected desktop port without probing the login mo
     { nodeArgs: ["--import", "data:text/javascript," + encodeURIComponent(preload)] });
   const result = await run("--json", "source", "list");
   assert.equal(result.code, 0, result.stdout);
-  assert.deepEqual(JSON.parse(result.stdout), { schema: "sag.cli.v1", ok: true, data: [] });
+  assert.deepEqual(JSON.parse(result.stdout), { schema: "aimkb.cli.v1", ok: true, data: [] });
   assert.deepEqual(requests.map(r => r.path), ["/api/v1/sources"]);
 });

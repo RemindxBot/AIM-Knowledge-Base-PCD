@@ -38,7 +38,7 @@ test("device source create keeps SDK options and JSON, then recovers by operatio
     assert.doesNotMatch(result.stdout + result.stderr, sensitive);
     const output = JSON.parse(result.stdout);
     assert.equal(result.code, 0, output.error?.message);
-    assert.equal(output.schema, "sag.cli.v1");
+    assert.equal(output.schema, "aimkb.cli.v1");
     assert.equal(output.ok, true);
     assert.deepEqual(output.data, { ...source, operationKey: key });
   }

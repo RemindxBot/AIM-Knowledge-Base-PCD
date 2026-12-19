@@ -13,7 +13,7 @@ const create = ["source", "create", "Synthetic source", "--json"];
 function check(result, exitCode = 0, errorCode) {
   assert.doesNotMatch(result.stdout + result.stderr, /mock-sag-only|authorization:|bearer |device-(?:refresh|expired|rotated)-only|test-ticket|test-device/i);
   const response = JSON.parse(result.stdout);
-  assert.equal(response.schema, "sag.cli.v1");
+  assert.equal(response.schema, "aimkb.cli.v1");
   assert.equal(result.code, exitCode, result.stdout);
   assert.equal(response.ok, exitCode === 0);
   assert.equal(response.error?.code, errorCode);

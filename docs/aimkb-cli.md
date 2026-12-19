@@ -15,6 +15,8 @@ node ./integrations/aimkb-cli/dist/cli.js --json version
 node ./integrations/aimkb-cli/dist/cli.js --json auth status
 ```
 
+先核对版本输出中的 `schema="aimkb.cli.v1"` 和 `data.name="aimkb"`。升级时请同步更新项目中复制的 Skill 和校验输出的脚本。使用 `--output ndjson` 的脚本应逐行检查 `schema="aimkb.skill.ndjson.v1"`。
+
 若尚未授权，由用户运行 `node ./integrations/aimkb-cli/dist/cli.js auth login`。名称登录请使用已有的准确名称，密码登录请在浏览器核对账号并批准设备。再次运行 `auth status` 检查 `data.authenticated` 和 `data.user.id`。如有多个实例或账号，始终使用相同的 `--url` 或 `--profile`。
 
 ## 调用 Skill

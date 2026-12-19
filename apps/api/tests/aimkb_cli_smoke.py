@@ -49,7 +49,7 @@ async def test_personal_cli_contract(tmp_path, monkeypatch):
         assert result.stdout, f"CLI exited {result.returncode} without a JSON response"
         response = json.loads(result.stdout)
         assert result.returncode == code, response.get("error", {}).get("code")
-        assert response["schema"] == "sag.cli.v1" and response["ok"] == (code == 0)
+        assert response["schema"] == "aimkb.cli.v1" and response["ok"] == (code == 0)
         return response["error" if code else "data"]
 
     with socket.socket() as listener:

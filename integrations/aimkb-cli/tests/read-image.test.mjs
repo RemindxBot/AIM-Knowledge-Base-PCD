@@ -42,7 +42,7 @@ function envelope(result, code = 0, expected) {
   assert.doesNotMatch(result.stdout + result.stderr, /mock-sag-only|private-detail|authorization|Bearer |access_token/i);
   assert.equal(result.code, code, (result.stdout + result.stderr).slice(0, 480));
   const json = JSON.parse(result.stdout);
-  assert.equal(json.schema, "sag.cli.v1");
+  assert.equal(json.schema, "aimkb.cli.v1");
   assert.equal(json.ok, code === 0);
   if (!code) return json.data;
   assert.ok(!("data" in json));

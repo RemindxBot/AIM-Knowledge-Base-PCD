@@ -246,7 +246,7 @@ test("compiled operation get reads a verified local receipt in JSON and human mo
   await writeFile(config, JSON.stringify({ version: 2, currentProfile: "aim-local", profiles: { "aim-local": profile } }));
   try {
     const response = JSON.parse((await run("--json")).stdout);
-    assert.equal(response.schema, "sag.cli.v1");
+    assert.equal(response.schema, "aimkb.cli.v1");
     assert.deepEqual(response.data, saved);
     const human = (await run()).stdout;
     assert.match(human, /confirmed/);

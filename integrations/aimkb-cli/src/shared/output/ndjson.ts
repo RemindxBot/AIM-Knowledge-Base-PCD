@@ -51,7 +51,7 @@ const legacyCodes: Partial<Record<CliErrorCode, string>> = {
 
 export function renderNdjson(args: readonly string[], result: ResultEnvelope<unknown>): string {
   const event = {
-    schema: "sag.skill.ndjson.v1",
+    schema: "aimkb.skill.ndjson.v1",
     operation: operation(args),
     operation_id: "cli-" + randomUUID(),
     timestamp: new Date().toISOString(),

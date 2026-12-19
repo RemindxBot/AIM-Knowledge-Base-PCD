@@ -1,6 +1,6 @@
 import type { CliError, CliErrorShape } from "./errors.js";
 
-export const OUTPUT_SCHEMA = "sag.cli.v1" as const;
+export const OUTPUT_SCHEMA = "aimkb.cli.v1" as const;
 
 export type ResultEnvelope<T> =
   | {

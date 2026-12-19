@@ -17,7 +17,7 @@ function output(result, code = 0) {
   assert.equal(result.code, code);
   assert.doesNotMatch(result.stdout + result.stderr, /mock-sag-only|private-message/);
   const json = JSON.parse(result.stdout);
-  assert.equal(json.schema, "sag.cli.v1");
+  assert.equal(json.schema, "aimkb.cli.v1");
   assert.equal(json.ok, !code);
   return code ? json.error : json.data;
 }

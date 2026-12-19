@@ -107,7 +107,7 @@ test("compiled CLI preserves order, fields and scope, and separates identical ch
   const result = await run("search", "sample", "--source", " A ", "B", "A", " ", "--json");
   assert.equal(result.code, 0);
   const output = JSON.parse(result.stdout);
-  assert.deepEqual(output, { schema: "sag.cli.v1", ok: true, data: {
+  assert.deepEqual(output, { schema: "aimkb.cli.v1", ok: true, data: {
     ...payload, sections: [{ ...section, evidence_ref: refA }, noRef, { ...second, evidence_ref: refB }],
   } });
   assert.notEqual(refA, refB);

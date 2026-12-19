@@ -122,7 +122,7 @@ test("JSON preserves server image URLs and extensions, evidence references, stat
   data.images = [image, { ...image, image_url: origin + path, extra: { page: 2, note: "外部字段" } },
     { image_url: "../bad.png" }, { id: "missing" }, null];
   assert.deepEqual(JSON.parse(await search("--json")), {
-    schema: "sag.cli.v1", ok: true, data: { ...data, sections: [{ ...hit, evidence_ref: ref }] },
+    schema: "aimkb.cli.v1", ok: true, data: { ...data, sections: [{ ...hit, evidence_ref: ref }] },
   });
 });
 

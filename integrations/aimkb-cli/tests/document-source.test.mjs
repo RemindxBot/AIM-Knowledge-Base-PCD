@@ -29,7 +29,7 @@ function result(r, exit = 0, code) {
   assert.doesNotMatch(r.stdout + r.stderr, /mock-sag-only|private-value|Bearer |access_token|authorization/i);
   assert.equal(r.code, exit, (r.stdout + r.stderr).slice(0, 360));
   const parsed = JSON.parse(r.stdout);
-  assert.equal(parsed.schema, "sag.cli.v1");
+  assert.equal(parsed.schema, "aimkb.cli.v1");
   assert.equal(parsed.ok, !exit);
   if (!exit) return parsed.data;
   assert.equal(parsed.error.code, code);

@@ -4,7 +4,9 @@
 
 Codex and Claude Code can run `aimkb` in a terminal and read its JSON output. Build `@aim-lab/aimkb-cli` from this repository and check that `aimkb --json version` returns `aimkb` in `data.name`.
 
-When upgrading, replace `sag` with `aimkb` in scripts. Subcommands and arguments stay the same. The CLI keeps the existing config directory, `SAG_CLI_CONFIG`, keychain entries and operation journals. Output schemas remain `sag.cli.v1` for JSON and `sag.skill.ndjson.v1` for NDJSON.
+When upgrading, replace `sag` with `aimkb` in scripts. Subcommands and arguments stay the same. The CLI keeps the existing config directory, `SAG_CLI_CONFIG`, keychain entries and operation journals.
+
+Update the skill and any scripts that check `schema`. The value is now `aimkb.cli.v1` for `--json` and `aimkb.skill.ndjson.v1` for each `--output ndjson` record. Other fields and exit codes are unchanged.
 
 ## Run from source
 
@@ -27,7 +29,7 @@ node ./dist/cli.js --json search "label specifications" --source A
 node ./dist/cli.js --json read-chunk --evidence-ref REF
 ```
 
-Use the verified source ID for `A` and the returned `evidence_ref` for `REF`. Read `data` only when the exit code is zero, `schema` is `sag.cli.v1` and `ok` is true.
+Use the verified source ID for `A` and the returned `evidence_ref` for `REF`. Read `data` only when the exit code is zero, `schema` is `aimkb.cli.v1` and `ok` is true.
 
 ## Use with an agent
 

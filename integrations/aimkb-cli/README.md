@@ -4,7 +4,9 @@
 
 Codex 和 Claude Code 可在终端调用 `aimkb` 并读取 JSON 结果。使用本仓库构建的 `@aim-lab/aimkb-cli`，通过 `aimkb --json version` 核对 `data.name` 为 `aimkb`。
 
-从旧版升级时，把脚本里的命令名从 `sag` 换成 `aimkb`，子命令和参数不变。现有配置目录、`SAG_CLI_CONFIG`、系统钥匙串和操作记录继续生效。JSON 和 NDJSON 的标识仍为 `sag.cli.v1` 和 `sag.skill.ndjson.v1`。
+从旧版升级时，把脚本里的命令名从 `sag` 换成 `aimkb`，子命令和参数不变。现有配置目录、`SAG_CLI_CONFIG`、系统钥匙串和操作记录继续生效。
+
+请同步更新 Skill 和校验 `schema` 的脚本。`--json` 现在返回 `aimkb.cli.v1`，`--output ndjson` 的每条记录使用 `aimkb.skill.ndjson.v1`。其余字段和退出码不变。
 
 ## 从源码运行
 
@@ -27,7 +29,7 @@ node ./dist/cli.js --json search "标签说明" --source A
 node ./dist/cli.js --json read-chunk --evidence-ref REF
 ```
 
-将 `A` 替换为已核对的库 ID，将 `REF` 替换为同次检索返回的 `evidence_ref`。业务命令返回退出码 0、`schema="sag.cli.v1"` 且 `ok=true` 时读取 `data`。
+将 `A` 替换为已核对的库 ID，将 `REF` 替换为同次检索返回的 `evidence_ref`。业务命令返回退出码 0、`schema="aimkb.cli.v1"` 且 `ok=true` 时读取 `data`。
 
 ## 让 Agent 调用
 

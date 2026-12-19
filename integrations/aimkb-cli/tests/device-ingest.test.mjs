@@ -44,7 +44,7 @@ for (const [flag, filename, input, denied] of [
     assert.doesNotMatch(result.stdout + result.stderr, sensitive);
     const output = JSON.parse(result.stdout);
     assert.equal(result.code, denied ? 21 : 0, output.error?.message);
-    assert.equal(output.schema, "sag.cli.v1");
+    assert.equal(output.schema, "aimkb.cli.v1");
     assert.equal(output.ok, !denied);
     if (denied) {
       assert.equal(output.error.code, "PERMISSION_DENIED");

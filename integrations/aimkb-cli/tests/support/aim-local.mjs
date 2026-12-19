@@ -112,7 +112,7 @@ function json(result, exit = 0, code) {
   assert.doesNotMatch(result.stdout + result.stderr, sensitive);
   assert.equal(result.code, exit, (result.stdout + result.stderr).slice(0, 400));
   const output = JSON.parse(result.stdout);
-  assert.equal(output.schema, "sag.cli.v1");
+  assert.equal(output.schema, "aimkb.cli.v1");
   assert.equal(output.ok, exit === 0);
   assert.equal(output.error?.code, code);
   return exit === 0 ? output.data : output.error;

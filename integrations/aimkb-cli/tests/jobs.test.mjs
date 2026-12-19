@@ -14,7 +14,7 @@ const get = ["job", "get", "J3"];
 function parse(result, exit = 0, code) {
   assert.doesNotMatch(result.stdout + result.stderr, /mock-sag-only|Bearer |authorization:/i);
   const envelope = JSON.parse(result.stdout);
-  assert.equal(envelope.schema, "sag.cli.v1");
+  assert.equal(envelope.schema, "aimkb.cli.v1");
   assert.equal(result.code, exit, envelope.error?.message);
   assert.equal(envelope.ok, !exit);
   assert.equal(envelope.error?.code, code);

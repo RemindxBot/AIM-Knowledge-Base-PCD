@@ -49,7 +49,7 @@ async function fixture(t, confirmationRequired = false) {
     checkPrivate(result.stdout + result.stderr);
     const output = JSON.parse(result.stdout);
     assert.equal(result.code, exit, output.error?.message);
-    assert.equal(output.schema, "sag.cli.v1");
+    assert.equal(output.schema, "aimkb.cli.v1");
     assert.equal(output.ok, exit === 0);
     const raw = await readFile(join(home, "personal-operations.json"), "utf8");
     checkPrivate(raw);

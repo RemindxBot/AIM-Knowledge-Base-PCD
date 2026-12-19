@@ -32,7 +32,7 @@ async function ingest(t, receipt, reads, respond, exit = 0) {
     "--operation-key", key, "--wait", "--timeout", "5000", "--json");
   assert.doesNotMatch(result.stdout + result.stderr, sensitive);
   const output = JSON.parse(result.stdout);
-  assert.equal(output.schema, "sag.cli.v1");
+  assert.equal(output.schema, "aimkb.cli.v1");
   assert.equal(result.code, exit, output.error?.message);
   assert.equal(output.ok, exit === 0);
   assert.deepEqual(calls, [

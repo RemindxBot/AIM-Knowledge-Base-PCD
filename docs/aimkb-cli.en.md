@@ -15,6 +15,8 @@ node ./integrations/aimkb-cli/dist/cli.js --json version
 node ./integrations/aimkb-cli/dist/cli.js --json auth status
 ```
 
+Check that the version response has `schema="aimkb.cli.v1"` and `data.name="aimkb"`. When upgrading, update any copies of the skill in your projects and any scripts that validate the output. Scripts using `--output ndjson` should check each line for `schema="aimkb.skill.ndjson.v1"`.
+
 If necessary, run `node ./integrations/aimkb-cli/dist/cli.js auth login` yourself. Enter your existing name in local mode or approve the device in your browser in password mode. Check `data.authenticated` and `data.user.id` with `auth status`. Use the same `--profile` or `--url` for each command when working with multiple accounts or deployments.
 
 ## Invoke the skill

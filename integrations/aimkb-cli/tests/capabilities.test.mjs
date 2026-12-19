@@ -36,7 +36,7 @@ function success(result) {
   assertSafe(result);
   assert.equal(result.code, 0);
   const output = JSON.parse(result.stdout);
-  assert.equal(output.schema, "sag.cli.v1");
+  assert.equal(output.schema, "aimkb.cli.v1");
   assert.equal(output.ok, true);
   return output.data;
 }
@@ -44,7 +44,7 @@ function failure(result, exitCode, code) {
   assertSafe(result);
   assert.equal(result.code, exitCode);
   const output = JSON.parse(result.stdout);
-  assert.equal(output.schema, "sag.cli.v1");
+  assert.equal(output.schema, "aimkb.cli.v1");
   assert.equal(output.ok, false);
   assert.equal(output.error.code, code);
   return output.error;
@@ -284,7 +284,7 @@ const doctorRoutes = {
   "/api/v1/sources/A/documents": [],
 };
 
-test("legacy source list and doctor retain their sag.cli.v1 result shapes", async (t) => {
+test("source list and doctor preserve their JSON data shapes", async (t) => {
   const { run, requests } = await mockSag(t, ({ path }) => ({ body: doctorRoutes[path] }));
   assert.deepEqual(success(await run("source", "list", "--json")), [source]);
   assertRoutes(requests, [sourcesPath]);

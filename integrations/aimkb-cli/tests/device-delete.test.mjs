@@ -55,7 +55,7 @@ async function fixture(t, outcome = "succeeded") {
     assert.doesNotMatch(result.stdout + result.stderr, sensitive);
     assert.equal(result.code, exit, result.stdout);
     const output = JSON.parse(result.stdout);
-    assert.equal(output.schema, "sag.cli.v1");
+    assert.equal(output.schema, "aimkb.cli.v1");
     assert.equal(output.ok, exit === 0);
     assert.deepEqual(documents.get(control), neighbor);
     if (exit === 2) {
